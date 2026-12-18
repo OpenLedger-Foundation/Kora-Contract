@@ -412,3 +412,6 @@ Built with [Stellar Soroban](https://soroban.stellar.org). Inspired by the real-
 
 <!-- handsoff-issue-1159 -->
 - #1159: Offchain-voting quorum preview API before ballot close
+
+<!-- handsoff-issue-1246 -->
+- #1246: Reject zero-amount invoice submissions in invoice_nft
