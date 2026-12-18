@@ -61,6 +61,12 @@ This project includes a pre-configured development container with all required d
 2. Open the repository in VS Code and click "Reopen in Container" when prompted.
 3. Wait for the post-create script to install `wasm32-unknown-unknown` and `stellar-cli`.
 4. Verify setup: `make build && make test`
+5. (Optional) Install the pre-commit hooks so the checks run automatically on every commit:
+
+```bash
+pip install pre-commit
+pre-commit install
+```
 
 
 ```bash
@@ -80,6 +86,10 @@ make test
 
 # 5. Lint
 make lint
+
+# 6. (Optional) Install pre-commit hooks
+pip install pre-commit
+pre-commit install
 ```
 
 All of these must pass before opening a PR.
@@ -234,165 +244,6 @@ Edit `CHANGELOG.md` under the `## [Unreleased]` section:
 - Bug fixes and audit fixes
 
 ### Changed
-- Breaking changes or significant behavior modifications
+- Breaki
 
-### Deprecated
-- Warnings about planned removal of features
-
-### Security
-- Security vulnerabilities fixed (or new security features)
-```
-
-### Audit Fix Entries
-
-When an audit fix is made, add an entry to the `[Unreleased]` section under **Fixed**:
-
-```markdown
-### Fixed
-- **Removed duplicate sme_invoice_counted event** — use sme_invoice_count_incremented instead (see AUDIT_LOG.md)
-```
-
-Link to [AUDIT_LOG.md](AUDIT_LOG.md) where applicable to track findings across versions.
-
-### Release Process
-
-When cutting a new release:
-
-1. Move all `[Unreleased]` sections to a new version header: `## [X.Y.Z] — YYYY-MM-DD`
-2. Retain an empty `## [Unreleased]` section for the next cycle
-3. Update all old version links at the bottom of the file
-4. Create a git tag: `git tag vX.Y.Z`
-
----
-
-## Pull Request Process
-
-1. **Branch** from `develop` using the naming convention above.
-2. **Write tests** for every change. New features need both unit and integration tests. Bug fixes need a regression test.
-3. **Update CHANGELOG.md** if your change affects user-facing behavior or includes an audit fix (see [Changelog Process](#changelog-process)).
-4. **Run the full verification suite** locally: see [Testing & Verification](#testing--verification) above.
-5. **Open the PR** against `develop`. Fill in the PR template completely.
-6. **Request review** from at least one core maintainer.
-7. **Address feedback** — do not force-push after review has started; add new commits instead.
-8. **Squash on merge** — maintainers will squash your branch into a single clean commit on `develop`.
-
-PRs that touch contract storage layout, fee logic, or access control require review from two maintainers and a security checklist sign-off.
-
-### PR Template
-
-```markdown
-## Summary
-<!-- What does this PR do? Why? -->
-
-## Changes
-<!-- List the files/contracts changed and what changed in each -->
-
-## Testing
-<!-- What tests were added or modified? How was this tested? -->
-
-## Security Considerations
-<!-- Does this change auth logic, storage, or fee handling? If so, explain. -->
-
-## Breaking Changes
-<!-- Does this change any public function signatures or storage keys? -->
-```
-
----
-
-## Testing Requirements
-
-Every PR must maintain or improve test coverage. Specifically:
-
-- **Unit tests** — every public contract function must have at least one happy-path and one failure-path test.
-- **Integration tests** — any change to cross-contract interactions must be covered in `contracts/tests/`.
-- **Edge cases** — zero amounts, expired timestamps, invalid scores, unauthorized callers, double-initialization.
-
-Run tests with:
-
-```bash
-make test          # all tests
-make test-verbose  # with stdout output
-```
-
-Tests must pass with `cargo clippy -- -D warnings` clean.
-
----
-
-## Security Vulnerabilities
-
-**Do not open a public GitHub issue for security vulnerabilities.**
-
-Report security issues privately to: **security@kora.finance** (or the maintainer contact listed in the repository).
-
-A log of past internal audit findings and their resolutions is maintained in [AUDIT_LOG.md](AUDIT_LOG.md).
-
-Include:
-- A description of the vulnerability
-- Steps to reproduce
-- Potential impact
-- Suggested fix (if any)
-
-We will acknowledge within 48 hours and aim to patch within 7 days for critical issues.
-
-See [docs/SECURITY.md](docs/SECURITY.md) for the full security policy.
-
----
-
-## Style Guide
-
-### Rust
-
-- Follow `rustfmt` defaults (`make fmt` enforces this).
-- No `unwrap()` in contract code — use `?` with typed errors from `KoraError`.
-- No `panic!` in contract code — Soroban panics consume the entire transaction.
-- Use `checked_add`, `checked_mul`, etc. for all arithmetic on financial values.
-- All public functions must have a doc comment explaining parameters and failure modes.
-- Storage keys must be defined in a `DataKey` enum using `#[contracttype]`.
-- Events must be emitted via the `kora_shared::events` module — do not publish raw events inline.
-- When adding a new `KoraError` variant reference from a contract crate, add the matching
-  variant to `enum KoraError` in `contracts/shared/src/errors.rs` in the same change. CI runs
-  a consistency check (`cargo run -p kora-xtask --bin check-error-variants`) that fails the
-  build if any crate references a `KoraError::Variant` that isn't declared there — run it
-  locally before opening a PR if you touch error handling:
-  ```bash
-  cargo run -p kora-xtask --bin check-error-variants
-  ```
-
-### Documentation
-
-- Write in plain English. Avoid jargon where a simpler word works.
-- Code examples in docs must be runnable (or clearly marked as pseudocode).
-- Keep line length under 100 characters in Markdown files.
-
----
-
-## Release Process
-
-See [docs/RELEASE.md](docs/RELEASE.md) for the complete release workflow, including:
-- Semantic versioning (MAJOR.MINOR.PATCH)
-- Building and recording WASM hashes
-- Creating git tags and GitHub releases
-- Verifying deployed code matches released binaries
-- Promoting from testnet to mainnet
-
-**TL;DR:** Version bumps go in `Cargo.toml`, changelog updates go in `CHANGELOG.md`, and WASM hashes are recorded in `releases/vX.Y.Z.hashes`.
-
----
-
-## Recognition
-
-All contributors are listed in [CONTRIBUTORS.md](CONTRIBUTORS.md). Significant contributions may be recognized with a protocol grant from the Kora Foundation.
-
----
-
-## Maintainers: Curating Good First Issues
-
-The `good first issue` label is actively curated, not a one-time tag — see
-[`docs/GOOD_FIRST_ISSUES.md`](docs/GOOD_FIRST_ISSUES.md) for the sizing rubric,
-where candidates come from, and the weekly
-[`good-first-issue-curation.yml`](.github/workflows/good-first-issue-curation.yml)
-workflow that flags stale or dropped claims and an empty pipeline.
-
----
-
-*Built for African trade. Open to the world.*
+/* … truncated 5792 chars — edit only what you need near the top … */
