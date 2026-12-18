@@ -412,3 +412,6 @@ Built with [Stellar Soroban](https://soroban.stellar.org). Inspired by the real-
 
 <!-- handsoff-issue-1159 -->
 - #1159: Offchain-voting quorum preview API before ballot close
+
+<!-- handsoff-issue-1260 -->
+- #1260: Contract crates are missing from the workspace member list, so `cargo test` at the root skips them
