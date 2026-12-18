@@ -415,3 +415,6 @@ Built with [Stellar Soroban](https://soroban.stellar.org). Inspired by the real-
 
 <!-- handsoff-issue-1249 -->
 - #1249: Price oracle: guard against stale price reads in get_price
+
+<!-- handsoff-issue-1250 -->
+- #1250: Treasury: prevent withdrawal from exceeding recorded balance
