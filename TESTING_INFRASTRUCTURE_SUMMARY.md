@@ -220,6 +220,36 @@ git commit -m "refactor: Update event schemas"
 
 ---
 
+## Fuzz Testing Harness
+
+**Location:** `contracts/fuzz/`
+
+**What exists in the tree:**
+- Fuzz targets under `contracts/fuzz/src/targets/`
+- Seed corpus under `contracts/fuzz/corpus/`
+- Dedicated instructions in `contracts/fuzz/README.md`
+
+**How to run:**
+See `contracts/fuzz/README.md` for the full setup and per-target invocation instructions (cargo-fuzz installation, target selection, and corpus handling). The fuzz crate is a separate workspace member, so run its commands from `contracts/fuzz/` as described there.
+
+---
+
+## Kani Formal Verification Proofs
+
+**Location:** `contracts/invoice_nft/kani/`
+
+**What exists in the tree:**
+- Kani proof harnesses for `invoice_nft` under `contracts/invoice_nft/kani/`
+
+**How to run:**
+Install Kani (`cargo install --locked kani-verifier && cargo kani setup`) and run the proofs from the `invoice_nft` crate directory:
+```bash
+cd contracts/invoice_nft
+cargo kani
+```
+
+---
+
 ## Summary Statistics
 
 | Metric | Count |
@@ -270,6 +300,15 @@ cargo test --test issue_682_event_snapshot_testing --lib
 UPDATE_GOLDEN_FILES=1 cargo test
 ```
 
+### Fuzz Targets
+See `contracts/fuzz/README.md` for the commands to build and run each target under `contracts/fuzz/src/targets/` against the corpus in `contracts/fuzz/corpus/`.
+
+### Kani Proofs
+```bash
+cd contracts/invoice_nft
+cargo kani
+```
+
 ---
 
 ## Integration with CI/CD
@@ -278,101 +317,9 @@ UPDATE_GOLDEN_FILES=1 cargo test
 
 1. **Build & Unit Tests** (existing)
    ```bash
-   cargo test --all
+   make build && make test
    ```
 
-2. **State Transition Tests** (issue #679)
-   ```bash
-   cargo test --test issue_679_invoice_state_transitions --lib
-   ```
-
-3. **Load/Stress Tests** (issue #680)
-   ```bash
-   cargo test --test issue_680_load_stress_concurrent_funding --lib
-   ```
-
-4. **Event Snapshot Tests** (issue #682)
-   ```bash
-   cargo test --test issue_682_event_snapshot_testing --lib
-   ```
-
-5. **Mutation Testing** (issue #681 - optional, longer duration)
-   ```bash
-   make mutants
-   ```
-
----
-
-## Branch Information
-
-**Branch Name:** `feature/679-680-681-682-testing-infrastructure`
-
-**Commits:**
-1. `15f852c` - Issue #679: Parameterized state-transition tests
-2. `db3c5d6` - Issue #680: Load/stress test suite
-3. `58968e5` - Issue #681: Mutation testing harness
-4. `a2323d3` - Issue #682: Event snapshot/golden-file tests
-
----
-
-## Next Steps
-
-### Issue #679
-- Tests are ready to use
-- Run in CI/CD pipeline to catch state machine bugs
-- Extend with additional edge cases if discovered
-
-### Issue #680
-- Update test framework with real marketplace/pool interactions
-- Calibrate investor count ranges based on actual performance data
-- Use results to guide resource allocation decisions
-
-### Issue #681
-- **NEXT:** Run baseline to identify surviving mutants
-- **THEN:** For each survived mutation in high-risk contracts:
-  - Write new tests to kill the mutation, OR
-  - Document acceptance with rationale
-- Aim for 95%+ kill-rate in critical contracts
-
-### Issue #682
-- Snapshot tests are ready to protect event schemas
-- Integrate into CI/CD to detect breaking changes
-- Extend with new events as contracts evolve
-- Use for version management of event schemas
-
----
-
-## Files Changed Summary
-
-```
-Files created/modified: 13
-├── contracts/tests/
-│   ├── issue_679_invoice_state_transitions.rs (499 lines)
-│   ├── issue_680_load_stress_concurrent_funding.rs (455 lines)
-│   ├── issue_681_mutation_testing_harness.rs (200+ lines)
-│   ├── issue_682_event_snapshot_testing.rs (450+ lines)
-│   └── event_snapshots/
-│       ├── README.md (130+ lines)
-│       ├── invoice_nft_InvoiceMinted.json
-│       ├── invoice_nft_InvoiceStatusChanged.json
-│       ├── financing_pool_PoolCreated.json
-│       ├── financing_pool_PositionCreated.json
-│       └── treasury_FeeCollected.json
-├── Makefile (updated with 6+ mutation targets)
-├── cargo-mutants.toml (new configuration file)
-├── scripts/mutation-test-baseline.sh (70+ lines)
-└── TESTING_INFRASTRUCTURE_SUMMARY.md (this file)
-```
-
----
-
-## Conclusion
-
-This testing infrastructure addresses critical gaps in the Kora Protocol's test suite:
-
-1. **Issue #679** - Ensures invoice state machine is bulletproof
-2. **Issue #680** - Validates system stability under peak load (500+ investors)
-3. **Issue #681** - Measures test effectiveness via mutation testing
-4. **Issue #682** - Protects downstream consumers from event schema drift
-
-All implementations are production-ready and can be integrated into CI/CD pipelines immediately.
+2. **Fuzz & Kani** (optional, per `contracts/fuzz/README.md` and `contracts/invoice_nft/kani/`)
+   - Run fuzz targets as documented in `contracts/fuzz/README.md`
+   - Run `cargo kani` from `contracts/invoice_nft`
