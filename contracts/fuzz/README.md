@@ -10,7 +10,7 @@ Soroban clients, hunting for panics, unchecked overflows, and unexpected
 | Path | What |
 | --- | --- |
 | `src/harness.rs` | Deploys and wires the full protocol into a fresh `Env` per input |
-| `src/gen.rs` | Turns raw fuzz bytes into Soroban values, skewed toward boundaries |
+| `src/input_gen.rs` | Turns raw fuzz bytes into Soroban values, skewed toward boundaries |
 | `src/targets/<contract>.rs` | `run(&[u8])` per contract: decode an op sequence, apply via `try_*` |
 | `tests/smoke.rs` | Deterministic stable-Rust harness (the CI check) |
 | `fuzz/` | `cargo-fuzz` / libFuzzer targets (nightly), calling the same `run` fns |
