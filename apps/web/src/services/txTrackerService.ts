@@ -6,6 +6,12 @@
 
 import { TxStatusState, TxFailureClass } from '../types/txTracker';
 
+export interface TxPollResult {
+  status: 'confirmed' | 'reverted' | 'pending';
+  ledgerSequence?: number;
+  revertReason?: string;
+}
+
 export class TxTrackerService {
   public static createInitialState(): TxStatusState {
     return {
@@ -92,5 +98,27 @@ export class TxTrackerService {
       userFacingMessage: userMsg,
       rawErrorDetails: rawError,
     };
+  }
+
+  /**
+   * Applies a poll result to the current tracker state. A reverted transaction
+   * is mapped to the existing `failed` state (with the revert reason surfaced)
+   * instead of being treated as confirmed.
+   */
+  public static applyPollResult(current: TxStatusState, result: TxPollResult): TxStatusState {
+    if (result.status === 'reverted') {
+      const reason = result.revertReason?.trim() || 'Transaction reverted on-chain.';
+      return {
+        ...TxTrackerService.transitionToFailure(current, 'on_chain_execution_failed', reason),
+        ledgerSequence: result.ledgerSequence ?? current.ledgerSequence,
+        userFacingMessage: `Execution error: Transaction reverted on-chain. Reason: ${reason}`,
+      };
+    }
+
+    if (result.status === 'confirmed' && typeof result.ledgerSequence === 'number') {
+      return TxTrackerService.transitionToConfirmed(current, result.ledgerSequence);
+    }
+
+    return current;
   }
 }
