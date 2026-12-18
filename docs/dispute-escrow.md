@@ -64,6 +64,19 @@ settlement; refund remains available. Partial escrow credits cannot enter
 or early-settlement offers. This prevents mixed-path payouts and duplicate
 repayment statistics while held funds await normal repayment or default.
 
+## Evidence CID integrity
+
+Default challenges in `dispute_resolution` accept evidence references as
+content identifiers (CIDs). Before a challenge is accepted, the contract
+verifies that each submitted evidence CID matches the hash declared for it
+in the challenge payload. A mismatch (for example, swapped or tampered
+evidence) is rejected with a typed error and the challenge is not accepted.
+The check runs on the accept path only and is idempotent: re-submitting the
+same evidence for an already-accepted challenge does not re-trigger state
+changes. When the contract is paused, accept is blocked as with other
+mutating entry points; missing or empty evidence configuration fails closed
+with a typed error rather than accepting unverified evidence.
+
 ## Validation
 
 ### Workspace and release size gate (#911)
