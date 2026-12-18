@@ -412,3 +412,12 @@ Built with [Stellar Soroban](https://soroban.stellar.org). Inspired by the real-
 
 <!-- handsoff-issue-1159 -->
 - #1159: Offchain-voting quorum preview API before ballot close
+
+<!-- handsoff-issue-1246 -->
+- #1246: Reject zero-amount invoice submissions in invoice_nft
+
+<!-- handsoff-issue-1247 -->
+- #1247: Marketplace bid with amount equal to reserve should not be rejected
+
+<!-- handsoff-issue-1248 -->
+- #1248: Dispute resolution: reject resolution when deadline has already passed
