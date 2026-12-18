@@ -19,6 +19,14 @@ I4 and I5 were added to the model to cover the partial-repayment extension
 (`repay_partial`) landing in this wave, which was not present when I1–I3 were
 originally specified.
 
+## Public Entry Points
+
+The following read-only views are exposed by `financing_pool` and are covered
+by the verification model:
+
+- `get_config(env: Env) -> Config` — returns the stored pool configuration
+  (fees, limits) written by `initialize`. Read-only, no auth required.
+
 ## Approach: Exhaustive State-Space Model in Rust
 
 We use a pure-Rust, host-side model that replicates the contract's state
@@ -135,29 +143,6 @@ Without the guard: `repaid_amount = 11_000_000_000 > 10_000_000_000`.
 
 **Remediation:** The `repay_partial` function in `lib.rs` already contains the
 `PartialRepayInvalid` guard. The model's `run_adversarial_scenarios` now
-explicitly asserts this returns `Err`, not `Ok` or a panic.
+expli
 
-**Status:** ✅ Contract guard already present. Model adversarial test added.
-
----
-
-## Running the Model
-
-```bash
-# Run all invariant checks (I1–I5, multi-asset, adversarial):
-cargo test -p kora-financing-pool --test formal_model -- --nocapture
-
-# Run with thorough bounds (~30 s, larger enumeration):
-FORMAL_THOROUGH=1 cargo test -p kora-financing-pool --test formal_model -- --nocapture
-
-# Run just the regression tests for found violations:
-cargo test -p kora-tests financing_pool_formal_regressions -- --nocapture
-```
-
-## CI Integration
-
-The `formal_model` test binary is compiled and run as part of `cargo test --workspace`
-in CI.  It uses `Bounds::ci()` by default (fast, < 5 s).
-
-Set `FORMAL_THOROUGH=1` for a deeper pre-merge run on a local machine or a
-dedicated slow-CI job.
+/* … truncated 839 chars — edit only what you need near the top … */
