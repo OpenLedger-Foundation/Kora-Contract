@@ -5,7 +5,7 @@
  * All data is read-only and publicly accessible.
  */
 
-import axios, { AxiosInstance } from 'axios';
+import axios, { AxiosInstance, AxiosError } from 'axios';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api';
 
@@ -84,6 +84,32 @@ class TreasuryApiClient {
         'Content-Type': 'application/json',
       },
     });
+
+    this.api.interceptors.response.use(
+      (response) => response,
+      (error: AxiosError) => {
+        const status = error.response?.status;
+        const data = error.response?.data;
+        let message: string | undefined;
+
+        if (typeof data === 'string') {
+          message = data.trim() || undefined;
+        } else if (data && typeof data === 'object') {
+          const record = data as Record<string, unknown>;
+          const candidate = record.message ?? record.error;
+          if (typeof candidate === 'string') {
+            message = candidate;
+          }
+        }
+
+        if (status !== undefined) {
+          const detail = message || error.message || 'Request failed';
+          return Promise.reject(new Error(`Request failed (${status}): ${detail}`));
+        }
+
+        return Promise.reject(error);
+      }
+    );
   }
 
   /**
