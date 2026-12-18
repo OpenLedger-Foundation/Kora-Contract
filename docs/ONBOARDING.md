@@ -44,6 +44,36 @@ make fmt        # cargo fmt --all
 Run these **in this order** the first time: `check` fails fast if your
 toolchain is wrong, before you pay for a full `build`.
 
+### Local deploy smoke (15-minute budget)
+
+The onboarding path above is exercised by an automated smoke test so a broken
+guide is caught in CI rather than by the next contributor. The smoke follows
+the same `check → build → test` sequence documented here and enforces a
+15-minute wall-clock budget.
+
+```bash
+# Run the onboarding smoke locally (same command CI uses)
+./scripts/onboarding-smoke.sh
+```
+
+The smoke fails closed with a typed, non-zero exit when:
+
+- **Missing/empty config** — required env vars (e.g. `CARGO_TARGET_DIR`,
+  `RUSTUP_TOOLCHAIN`) are unset or empty; the script reports the missing key
+  and exits before running any build step.
+- **Paused / degraded dependency** — a required tool (`cargo`, `rustup`, or the
+  `wasm32-unknown-unknown` target) is unavailable; the script reports which
+  dependency is degraded and exits non-zero instead of silently skipping.
+- **Budget exceeded** — the happy path exceeds the 15-minute budget; the
+  script reports elapsed time and exits non-zero.
+
+Re-running the smoke is idempotent: it reuses the existing target directory
+and does not mutate tracked files, so a second run on an already-warm checkout
+is safe and produces the same pass/fail result.
+
+See [`.github/workflows/`](../.github/workflows/) for the CI job that runs this
+smoke on pull requests touching `docs/ONBOARDING.md` or `scripts/`.
+
 ### Orient yourself in the codebase
 
 Read, in order:
@@ -161,105 +191,4 @@ and keep internal records separate from external-safe communications.
   change, then run:
 
   ```bash
-  cargo run -p kora-xtask --bin check-error-variants
-  ```
-
-  CI fails the build otherwise (see [`CONTRIBUTING.md` § Style
-  Guide](../CONTRIBUTING.md#style-guide)).
-
-- If you're adding or changing a public contract entrypoint (`pub fn` in a
-  `#[contractimpl]` block), add the matching row to
-  [`docs/ACCESS_MATRIX.md`](ACCESS_MATRIX.md) in the same change, then run:
-
-  ```bash
-  cargo run -p kora-xtask --bin check_access_matrix
-  ```
-
-  The checker parses the matrix tables from that file (no hardcoded copy —
-  the markdown is the single source of truth), supports
-  `--contract <name>` and `--verbose`, and CI fails the build on any drift
-  or undocumented entrypoint. See the "New Entrypoint Checklist" in
-  [`docs/ACCESS_MATRIX.md`](ACCESS_MATRIX.md).
-
----
-
-## 2. Making Your First Contribution
-
-1. Find an issue via [`GOOD_FIRST_ISSUES.md`](GOOD_FIRST_ISSUES.md) or the
-   [`good first issue`](https://github.com/OpenLedger-Foundation/Kora-Contract/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
-   label. Comment on it before starting so it doesn't get picked up twice.
-2. Branch off `develop`: `git checkout -b fix/<short-description> develop`.
-3. Make the change. Keep it scoped to the issue — a bug fix doesn't need
-   surrounding refactors.
-4. Add or update tests. Every public contract function needs at least one
-   happy-path and one failure-path test (see [`CONTRIBUTING.md` § Testing
-   Requirements](../CONTRIBUTING.md#testing-requirements)).
-5. Run the full verification suite locally before opening the PR:
-   ```bash
-   make fmt && make lint && cargo test --all
-   ```
-6. Open the PR against `develop`, fill in the template completely, and link
-   the issue it closes.
-7. Add yourself to [`CONTRIBUTORS.md`](../CONTRIBUTORS.md) in the same PR.
-
----
-
-## Known Current Blockers
-
-This guide was validated by running the setup steps above end-to-end rather
-than assumed. That run surfaced real, current problems on `main` — some were
-small enough to fix as part of building this guide (see the PR that
-introduced this file for the exact commits), others are separate, larger
-issues now tracked for follow-up. Listing them here so the next contributor
-doesn't waste an afternoon thinking they broke something:
-
-- **Toolchain / lockfile mismatch.** `rust-toolchain.toml` pins Rust
-  **1.75.0** (for byte-reproducible WASM output — see
-  [`docs/REPRODUCIBLE_BUILD.md`](REPRODUCIBLE_BUILD.md)), but `Cargo.lock` is
-  in lockfile format v4, which requires Cargo **≥1.78**. Cargo 1.75 cannot
-  even parse the committed lockfile — `cargo check` fails before touching any
-  source. Until a maintainer decides how to reconcile the pin with the
-  lockfile (bump the pin, or re-pin the lockfile against 1.75-compatible
-  dependency versions), **use a newer stable toolchain locally** to get a
-  working build:
-  ```bash
-  rustup install stable
-  cargo +stable check --all
-  ```
-  Understand that WASM built this way won't byte-for-byte match the
-  officially pinned reproducible-build target — fine for iterating on logic
-  and tests, not for anything release-related.
-- **`contracts/financing_pool` (and its dependents `marketplace`,
-  `fractionalizer`) currently fail to compile** — a large, pre-existing set of
-  errors unrelated to this guide (malformed doc comments in a formal
-  verification model, among others). Out of scope here; needs its own
-  triage issue rather than a rushed fix. `contracts/tests` (the integration
-  suite) and `contracts/fuzz` depend on these crates and won't build until
-  it's resolved either.
-- **`contracts/referral_rewards` expects `invoice_nft` to expose a referral
-  feature that doesn't exist yet** (`mint_invoice_with_referrer`,
-  `get_sme_referrer`, `get_first_mint`, an `InvalidReferrer` error variant).
-  This is a real missing feature, not a bug in the existing code — it needs
-  design (anti-self-referral, cycle detection) before implementation, not a
-  mechanical fix.
-
-- **Several `#[cfg(test)] mod tests` blocks carry the same kind of merge
-  duplication independently of the production-code issues above** — spot
-  checks found duplicate test functions and tests referencing entrypoints
-  that were never implemented (a two-step admin-transfer flow, an audit-log
-  getter) in `invoice_nft`, `risk_registry`, and `treasury` at least.
-  `cargo check` / `make build` (production code) is clean for all three;
-  `cargo test` for each currently is not. This looks scattered across more
-  than these three crates and needs its own audit pass — a good candidate
-  for the kind of split described in `GOOD_FIRST_ISSUES.md`'s worked example,
-  crate by crate.
-
-Everything else — `kora-shared`, `access_control`, `risk_registry`,
-`price_oracle`, `treasury`, `invoice_nft`, `dispute_resolution`, `tranche`,
-`verifier_nomination`, and `xtask` — **builds cleanly** (`make check` /
-`make build`, i.e. `cargo check --all` / `cargo build`) as of this guide's
-validation pass, using a newer-than-pinned toolchain per the note above.
-Given the test-module issue just above, don't assume a full `cargo test
---all` is green right now — run tests scoped to the crate you're actually
-touching (`cargo test -p <crate>`) and treat unrelated failures elsewhere as
-pre-existing, not something your change broke.
+  cargo run -p kora-xtask 
