@@ -131,6 +131,48 @@ The `risk_score` and derived `risk_tier` (see below) in the `SmeProfile` are upd
 atomically. This affects future invoice minting only — already-minted invoices retain
 the score they were issued with.
 
+### Historical Score Archive (Issue #1192)
+
+Every score change is archived so SMEs can contest scores during appeal workflows.
+The archive is append-only and lives alongside the existing `SmeProfile` storage —
+no parallel subsystem is introduced.
+
+```
+update_sme_score(verifier, sme, new_score)
+```
+
+On each successful update the registry appends a `ScoreHistoryEntry` to the SME's
+history and emits a `score_archived` event:
+
+| Field | Meaning |
+|---|---|
+| `sme` | SME whose score changed |
+| `previous_score` | Score before the update |
+| `new_score` | Score after the update |
+| `previous_tier` | `RiskTier` derived from `previous_score` |
+| `new_tier` | `RiskTier` derived from `new_score` |
+| `verifier` | Verifier-of-record that performed the update |
+| `timestamp` | Ledger timestamp of the update |
+| `sequence` | Monotonic per-SME index (0-based) |
+
+Views:
+
+- `get_score_history(sme) → Vec<ScoreHistoryEntry>` — full ordered history for an SME.
+- `get_score_history_len(sme) → u32` — number of archived entries.
+- `get_score_history_entry(sme, index) → Option<ScoreHistoryEntry>` — single entry by index.
+
+Edge cases:
+
+- **Idempotent re-entry**: updating to the same score still archives an entry (with
+  `previous_score == new_score`) so appeals can prove the score was re-affirmed; the
+  sequence index always advances.
+- **Auth**: only the SME's verifier-of-record may update and therefore archive a score;
+  unrelated verifiers fail with `NotSmeVerifier` and no history entry is written.
+- **Paused / degraded**: when the registry is paused, `update_sme_score` fails closed
+  with the existing pause error and no archive entry is emitted.
+- **Missing config**: an unregistered SME fails closed with `SmeNotFound`; no history is
+  written for unknown addresses.
+
 ### Credit Limit
 
 A verifier sets a maximum outstanding face-value exposure for an SME:
@@ -179,160 +221,6 @@ interfaces may surface tier information to investors to aid funding decisions.
 ## Debtor Scoring
 
 Debtors are the counterparties who owe payment on the underlying invoices. To preserve
-privacy, debtor PII is never stored on-chain — only a **SHA-256 hash** of the debtor
-identity is used as the key.
+privacy, deb
 
-Debtor risk scores are tracked per-verifier as independent attestations rather than a single overwritable global value:
-
-```
-set_debtor_score(verifier, debtor_hash, score)
-```
-
-- `debtor_hash` must be exactly 32 bytes (the raw SHA-256 digest).
-- `score` is 0–100, following the same `RiskTier` mapping as SME scores.
-- Only registered verifiers may set debtor scores.
-- Updates are saved as independent attestations keyed by `(debtor_hash, verifier)`, with a per-verifier cooldown (`MIN_SCORE_UPDATE_INTERVAL = 3,600s`) enforced per attestation.
-
-Queries:
-
-```
-get_debtor_score(debtor_hash) → Result<u32, RiskRegistryError::DebtorNotRegistered>
-```
-Computes and returns the aggregated average score across all active verifiers' attestations for `debtor_hash`. Unregistered/removed verifiers are excluded from the aggregate computation.
-
-```
-get_debtor_score_attestation(verifier, debtor_hash) → Result<u32, RiskRegistryError::DebtorNotRegistered>
-```
-Returns an individual verifier's specific score attestation for `debtor_hash`.
-
----
-
-## Invoice Count Tracking
-
-`invoice_nft` calls `increment_invoice_count(caller, sme)` automatically each time a
-new invoice is minted. Only the `invoice_nft` address registered at initialization may
-call this function.
-
-This increments `SmeProfile.total_invoices`, providing an on-chain record of SME
-activity volume for risk analysis.
-
----
-
-## Authorized Callers (Issue #1078)
-
-The system score mutators accept their built-in caller **or** an address on the
-admin-managed authorized caller registry (`DataKey::AuthorizedCaller(Address)`):
-
-| Mutator | Built-in caller | Also allowed |
-|---|---|---|
-| `increment_invoice_count` | `invoice_nft` (set at initialization) | authorized callers |
-| `record_default` | admin | authorized callers |
-| `record_successful_repayment` | admin | authorized callers |
-
-Any other caller is rejected with `RiskRegistryError::Unauthorized`. Verifier score
-mutators (`register_sme`, `update_sme_score`, `set_credit_limit`, `set_debtor_score`)
-remain scoped by the verifier registry and reject unknown callers with `NotVerifier`.
-
-Managing the registry (admin only):
-
-- `add_authorized_caller(admin, caller)`: rejected while the protocol is paused and for
-  the registry's own address. Emits `(RR_CALLR, caller)` → `true`.
-- `remove_authorized_caller(admin, caller)`: allowed while paused, so a compromised
-  integration can be cut off during an incident. The caller's next call fails with
-  `Unauthorized`. Emits `(RR_CALLR, caller)` → `false`.
-- `is_authorized_caller(caller)`: read-only.
-
-Authorized callers are still subject to the protocol pause (`ProtocolPaused`).
-
-### Migrating existing callers
-
-Existing deployments keep working unchanged: `invoice_nft` and the admin are still
-accepted, so no step is required for them. To let a contract or keeper write
-without holding the admin key:
-
-1. Deploy or upgrade risk_registry to a build that includes #1078.
-2. For each integration that records outcomes on-chain (for example `financing_pool`,
-   which calls `record_default` after a default, or an operations keeper), call
-   `add_authorized_caller(admin, <integration address>)`.
-3. Have the integration pass **its own address** as the `caller` / `admin` argument.
-   `financing_pool` currently passes its stored admin address. Switching it to
-   `env.current_contract_address()` is a separate change, and should be done
-   together with step 2.
-4. Verify with `is_authorized_caller(<address>)`. When rotating or decommissioning
-   an integration, call `remove_authorized_caller`.
-
----
-
-## Read-Only View Functions
-
-| Function | Returns |
-|---|---|
-| `get_sme_profile(sme)` | Full `SmeProfile` struct, or `KoraError::SMENotRegistered` |
-| `is_verified_sme(sme)` | `true` if the SME has a profile and `verified == true` |
-| `is_compliance_attested(sme)` | `true` if the verifier attested KYC/AML compliance |
-| `get_verifier_stake(verifier)` | Remaining stake in token units (0 if not registered) |
-| `get_verifier_reputation(verifier)` | Reputation score 0–100 (0 if not registered) |
-| `is_verifier(verifier)` | `true` if the address is a registered verifier |
-| `get_debtor_score(debtor_hash)` | Aggregated average debtor score across active verifiers, or `RiskRegistryError::DebtorNotRegistered` |
-| `get_debtor_score_attestation(verifier, debtor_hash)` | Specific verifier's score attestation, or `RiskRegistryError::DebtorNotRegistered` |
-| `get_verifier_status(verifier)` | `VerifierStatus` lifecycle state (`Active`/`Suspended`/`PendingRemoval`/`Removed`) |
-| `get_verifier_status_changed_at(verifier)` | Timestamp of last status transition, if any |
-| `get_verifier_removal_deadline(verifier)` | Earliest finalization timestamp for a pending removal, if any |
-| `get_access_control()` | Configured `access_control` address, if any |
-| `get_admin()` | Current admin address |
-
----
-
-## Access Control Synchronization
-
-When an `access_control` contract address is configured via `set_access_control(admin, access_control)`, `risk_registry` synchronizes verifier lifecycle events with `access_control` roles:
-- `add_verifier`: grants `Role::Verifier` to the verifier address.
-- `remove_verifier` / `finalize_verifier_removal`: revokes `Role::Verifier` following stake return per reentrancy audit ordering.
-
-All read functions are authorization-free and safe to call from any context.
-
----
-
-## Storage & TTL
-
-All SME profiles and verifier entries use **persistent** storage with a ~30-day TTL
-(518 400 ledgers). The operator or a keeper bot must periodically call `extend_ttl` on
-active profiles to prevent expiry. Expired profiles are treated as unregistered by the
-contract — `is_verified_sme` returns `false` for expired keys.
-
----
-
-## Security Notes
-
-- Verifier registration requires a token stake deposit that is slashed on SME defaults,
-  creating skin-in-the-game incentives for honest scoring.
-- Only the admin may add or remove verifiers; only verifiers may register or score SMEs.
-- `increment_invoice_count` is callable only by the `invoice_nft` contract address
-  set at initialization or an admin-approved authorized caller (#1078). It cannot be
-  spoofed by an arbitrary caller.
-- Debtor PII never appears on-chain; only SHA-256 hashes are stored.
-- Reentrancy protection (`ReentrancyGuard`) is applied on `update_sme_score` which
-  performs an inter-contract read.
-
----
-
-## Protocol Configuration (`ProtocolConfig`)
-
-`kora_shared::types::ProtocolConfig` is a shared struct (`fee_bps`, `late_penalty_bps`,
-`max_risk_score`, `min_funding_period`) intended as the canonical protocol-wide config.
-As of this writing, `risk_registry` does **not** store or read a `ProtocolConfig` —
-`max_risk_score` enforcement lives in `invoice_nft` (see
-[invoice-nft.md](invoice-nft.md#protocol-configuration-protocolconfig)), the first and
-only adopter so far. `fee_bps`, `late_penalty_bps`, and `min_funding_period` remain
-unenforced anywhere and are owned by `treasury`/`financing_pool` via their own local
-parameters — wiring them into a single shared `ProtocolConfig` is follow-up work, not
-part of this contract today.
-
----
-
-## Related Documents
-
-- [ARCHITECTURE.md](ARCHITECTURE.md) — full contract dependency graph
-- [CONTRACTS.md](CONTRACTS.md) — per-contract reference table
-- [SECURITY.md](SECURITY.md) — protocol-wide security model
-- [docs/invoice-nft.md](invoice-nft.md) — credit-limit enforcement at mint time
+/* … truncated 7500 chars — edit only what you need near the top … */
