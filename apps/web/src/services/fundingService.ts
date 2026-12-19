@@ -97,6 +97,41 @@ export class FundingService {
       isFullyFunded: false,
     };
   }
+
+  /**
+   * Executes a contract call, preserving the original error code and message on failure.
+   */
+  public async submitContribution(
+    listingId: number,
+    contributionAmountUsd: number,
+    contractCall: () => Promise<unknown>
+  ): Promise<unknown> {
+    try {
+      return await contractCall();
+    } catch (error) {
+      throw this.toContractError(error, `Failed to submit contribution for listing ${listingId} ($${contributionAmountUsd})`);
+    }
+  }
+
+  /**
+   * Normalizes a contract call failure into an Error that retains the original
+   * numeric contract error code and message instead of a generic string.
+   */
+  private toContractError(error: unknown, context: string): Error {
+    const original = error as { code?: number | string; message?: string } | undefined;
+    const code = original?.code;
+    const originalMessage = original?.message;
+    const message = originalMessage
+      ? `${context}: ${originalMessage}${code !== undefined ? ` (code ${code})` : ''}`
+      : `${context}${code !== undefined ? ` (code ${code})` : ''}`;
+
+    const wrapped = new Error(message) as Error & { code?: number | string; cause?: unknown };
+    if (code !== undefined) {
+      wrapped.code = code;
+    }
+    wrapped.cause = error;
+    return wrapped;
+  }
 }
 
 export const fundingService = new FundingService();

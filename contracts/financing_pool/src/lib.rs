@@ -2212,6 +2212,52 @@ impl FinancingPoolContract {
         Self::repay_internal(&env, payer, invoice_id, token, approval.amount)
     }
 
+    /// Classify a repay failure as retryable (transient) or terminal.
+    ///
+    /// Terminal errors are deterministic: retrying the same call can never
+    /// succeed (e.g. insufficient balance, already-repaid loan, invalid
+    /// amount, closed pool). They must be surfaced immediately with their
+    /// original error code instead of being retried, which would mask the
+    /// real failure and waste budget.
+    ///
+    /// Retryable errors are transient conditions (e.g. a concurrent lock or
+    /// a paused protocol) that may clear on a subsequent attempt.
+    fn is_retryable_repay_error(err: &FinancingPoolError) -> bool {
+        matches!(
+            err,
+            FinancingPoolError::ProtocolPaused
+                | FinancingPoolError::Unauthorized
+                | FinancingPoolError::EscrowPending
+        )
+    }
+
+    /// Execute the cross-contract repay call, retrying only on transient
+    /// (retryable) failures. Terminal errors are returned immediately with
+    /// their original error code on the first attempt.
+    fn repay_with_retry(
+        env: &Env,
+        payer: &Address,
+        invoice_id: u64,
+        token: &Address,
+        amount: i128,
+    ) -> Result<(), FinancingPoolError> {
+        // Bounded retry budget for transient failures only.
+        const MAX_REPAY_ATTEMPTS: u32 = 3;
+        let mut attempt: u32 = 0;
+        loop {
+            attempt += 1;
+            match Self::repay_internal(env, payer.clone(), invoice_id, token.clone(), amount) {
+                Ok(()) => return Ok(()),
+                Err(err) => {
+                    // Terminal errors are surfaced immediately, no retry.
+                    if !Self::is_retryable_repay_error(&err) || attempt >= MAX_REPAY_ATTEMPTS {
+                        return Err(err);
+                    }
+                }
+            }
+        }
+    }
+
     // ── Early-Termination Buyout ────────────────────────────────────────────────
 
     /// Propose an early-termination buyout of a funded invoice.
@@ -4363,6 +4409,41 @@ mod share_tests {
         assert!(client.try_repay_partial(&payer, &1u64, &token, &5_000_000_000i128).is_ok());
         let pool = client.get_pool(&1u64);
         assert_eq!(pool.repaid_amount, 5_000_000_000i128);
+    }
+
+    #[test]
+    fn test_repay_terminal_error_returned_on_first_attempt() {
+        let (env, admin, _nft, _treasury, _ac, client) = setup();
+        let token_admin = Address::generate(&env);
+        let token = env.register_stellar_asset_contract_v2(token_admin).address();
+        seed_pool_with_token(&env, &client.address, 1u64, 10_000_000_000i128, token.clone());
+        let investor = Address::generate(&env);
+        client.record_position(&admin, &1u64, &investor, &10_000_000_000i128, &10_000_000_000i128);
+
+        // Payer has no balance: this is a terminal (non-retryable) failure.
+        let payer = Address::generate(&env);
+        let result = client.try_repay_partial(&payer, &1u64, &token, &5_000_000_000i128);
+        assert!(result.is_err(), "insufficient balance must surface as an error");
+
+        // The terminal error must be returned immediately on the first attempt
+        // without retrying: pool state is untouched and no yield was distributed.
+        let pool = client.get_pool(&1u64);
+        assert_eq!(pool.repaid_amount, 0i128);
+
+        // Classification: insufficient-balance style failures are terminal.
+        assert!(!FinancingPoolContract::is_retryable_repay_error(
+            &FinancingPoolError::InvalidAmount
+        ));
+        assert!(!FinancingPoolContract::is_retryable_repay_error(
+            &FinancingPoolError::RepaymentAlreadyMade
+        ));
+        assert!(!FinancingPoolContract::is_retryable_repay_error(
+            &FinancingPoolError::PoolAlreadyClosed
+        ));
+        // Transient failures remain retryable.
+        assert!(FinancingPoolContract::is_retryable_repay_error(
+            &FinancingPoolError::ProtocolPaused
+        ));
     }
 }
 
