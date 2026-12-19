@@ -5,14 +5,16 @@ import { NotificationPanel } from './NotificationPanel';
 export const NotificationCenter: React.FC = () => {
   const { unreadCount, setIsOpen } = useNotifications();
 
+  const unreadLabel = unreadCount === 1 ? '1 unread' : `${unreadCount} unread`;
+
   return (
     <>
       <button
         onClick={() => setIsOpen(true)}
         className="notification-bell-btn relative p-2 text-gray-600 hover:text-indigo-600 focus:outline-none rounded-full hover:bg-gray-100"
-        aria-label={`Notification Center (${unreadCount} unread)`}
+        aria-label={`Notifications, ${unreadLabel}`}
       >
-        <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
           <path
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -22,11 +24,18 @@ export const NotificationCenter: React.FC = () => {
         </svg>
 
         {unreadCount > 0 && (
-          <span className="unread-badge absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold text-white">
+          <span
+            className="unread-badge absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold text-white"
+            aria-hidden="true"
+          >
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
       </button>
+
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {unreadCount > 0 ? `You have ${unreadLabel} notifications` : 'No unread notifications'}
+      </span>
 
       <NotificationPanel />
     </>

@@ -6,14 +6,16 @@ import { WalletConnection } from '../wallet/WalletConnection';
 
 interface HeaderProps {
   onToggleMobileDrawer: () => void;
+  triggerRef?: React.RefObject<HTMLButtonElement>;
 }
 
-export const Header: React.FC<HeaderProps> = ({ onToggleMobileDrawer }) => {
+export const Header: React.FC<HeaderProps> = ({ onToggleMobileDrawer, triggerRef }) => {
   return (
     <header className="app-header sticky top-0 z-40 bg-white border-b border-gray-200 px-4 py-2.5 flex items-center justify-between">
       {/* Brand & Mobile Hamburger */}
       <div className="flex items-center space-x-3">
         <button
+          ref={triggerRef}
           onClick={onToggleMobileDrawer}
           className="md:hidden p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100 focus:outline-none"
           aria-label="Open Mobile Drawer"

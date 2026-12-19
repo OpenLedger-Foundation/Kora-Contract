@@ -1,15 +1,87 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTransactionSimulation } from '../../context/SimulationContext';
 import { useI18n } from '../../context/LocaleContext';
 import { SimulationResultView } from './SimulationResultView';
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export const SimulationPreviewModal: React.FC = () => {
   const { activeSimulation, clearSimulation, confirmAndSign } = useTransactionSimulation();
   const { t } = useI18n();
   const [isSigning, setIsSigning] = useState<boolean>(false);
   const [signedTxHash, setSignedTxHash] = useState<string | null>(null);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  const isOpen = Boolean(activeSimulation);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    previouslyFocusedRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const modalEl = modalRef.current;
+    if (modalEl) {
+      const focusable = modalEl.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
+      if (focusable.length > 0) {
+        focusable[0].focus();
+      } else {
+        modalEl.focus();
+      }
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        clearSimulation();
+        return;
+      }
+
+      if (event.key === 'Tab' && modalRef.current) {
+        const focusable = Array.from(
+          modalRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+        ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+
+        if (focusable.length === 0) {
+          event.preventDefault();
+          modalRef.current.focus();
+          return;
+        }
+
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+
+        if (event.shiftKey) {
+          if (active === first || !modalRef.current.contains(active)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !modalRef.current.contains(active)) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, clearSimulation]);
+
+  useEffect(() => {
+    if (isOpen) return;
+    const previous = previouslyFocusedRef.current;
+    if (previous && document.contains(previous)) {
+      previous.focus();
+    }
+    previouslyFocusedRef.current = null;
+  }, [isOpen]);
 
   if (!activeSimulation) return null;
+=======
 
   const handleConfirm = async () => {
     setIsSigning(true);
@@ -24,11 +96,20 @@ export const SimulationPreviewModal: React.FC = () => {
   };
 
   return (
-    <div className="simulation-modal-overlay fixed inset-0 z-50 overflow-y-auto bg-gray-900 bg-opacity-75 flex items-center justify-center p-4">
+    <div
+      className="simulation-modal-overlay fixed inset-0 z-50 overflow-y-auto bg-gray-900 bg-opacity-75 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="simulation-preview-title"
+      ref={modalRef}
+      tabIndex={-1}
+    >
       <div className="simulation-modal w-full max-w-lg bg-white rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
         {/* Header */}
         <div className="p-4 bg-gray-900 text-white flex justify-between items-center">
-          <h3 className="text-base font-semibold">{t('sim.preview_title')}</h3>
+          <h3 id="simulation-preview-title" className="text-base font-semibold">
+            {t('sim.preview_title')}
+          </h3>
           <button
             onClick={clearSimulation}
             className="text-gray-400 hover:text-white text-xl font-bold"

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNotifications } from '../../context/NotificationContext';
 import { NotificationCategory } from '../../types/notification';
 
@@ -21,6 +21,25 @@ export const NotificationPanel: React.FC = () => {
     isOpen,
     setIsOpen,
   } = useNotifications();
+
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const [announcement, setAnnouncement] = useState('');
+
+  useEffect(() => {
+    const seenIds = seenIdsRef.current;
+    const newItems = notifications.filter((item) => !seenIds.has(item.id));
+
+    notifications.forEach((item) => seenIds.add(item.id));
+
+    if (newItems.length === 0) return;
+
+    const message =
+      newItems.length === 1
+        ? `New notification: ${newItems[0].title}`
+        : `${newItems.length} new notifications`;
+
+    setAnnouncement(message);
+  }, [notifications]);
 
   if (!isOpen) return null;
 
@@ -76,14 +95,24 @@ export const NotificationPanel: React.FC = () => {
           </div>
         )}
 
+        {/* Live region for newly arriving notifications */}
+        <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          {announcement}
+        </div>
+
         {/* List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-gray-100 p-2">
+        <div
+          className="flex-1 overflow-y-auto divide-y divide-gray-100 p-2"
+          role="list"
+          aria-label="Notifications"
+        >
           {notifications.length === 0 ? (
             <div className="p-8 text-center text-gray-500 text-sm">No notifications available.</div>
           ) : (
             notifications.map((item) => (
               <div
                 key={item.id}
+                role="listitem"
                 onClick={() => markAsRead(item.id)}
                 className={`p-3 rounded-lg cursor-pointer transition-colors ${
                   item.read ? 'bg-white text-gray-600' : 'bg-indigo-50/50 text-gray-900 border-l-4 border-indigo-600'
