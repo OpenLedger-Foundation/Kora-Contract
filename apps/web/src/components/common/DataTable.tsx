@@ -157,32 +157,32 @@ export function DataTable<T extends Record<string, any>>({
                   ? sortState.direction === 'asc'
                     ? 'ascending'
                     : 'descending'
-                  : 'none';
+                  : undefined;
 
                 return (
                   <th
                     key={String(col.id)}
                     role="columnheader"
                     aria-sort={col.sortable ? ariaSortVal : undefined}
-                    onClick={() => handleHeaderSort(String(col.id), col.sortable)}
-                    onKeyDown={(e) => {
-                      if ((e.key === 'Enter' || e.key === ' ') && col.sortable) {
-                        e.preventDefault();
-                        handleHeaderSort(String(col.id), col.sortable);
-                      }
-                    }}
-                    tabIndex={col.sortable ? 0 : -1}
                     style={{ width: col.width, textAlign: col.align || 'left' }}
-                    className={`p-3 select-none ${col.sortable ? 'cursor-pointer hover:bg-gray-100' : ''}`}
+                    className="p-3 select-none"
                   >
-                    <div className="flex items-center gap-1">
-                      <span>{col.header}</span>
-                      {col.sortable && (
-                        <span className="text-gray-400 font-bold">
+                    {col.sortable ? (
+                      <button
+                        type="button"
+                        onClick={() => handleHeaderSort(String(col.id), col.sortable)}
+                        className="flex items-center gap-1 w-full cursor-pointer hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 rounded"
+                      >
+                        <span>{col.header}</span>
+                        <span className="text-gray-400 font-bold" aria-hidden="true">
                           {isSorted ? (sortState.direction === 'asc' ? '▲' : '▼') : '↕'}
                         </span>
-                      )}
-                    </div>
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-1">
+                        <span>{col.header}</span>
+                      </div>
+                    )}
                   </th>
                 );
               })}

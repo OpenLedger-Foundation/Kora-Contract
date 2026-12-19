@@ -45,12 +45,20 @@ export const RiskScoreVisualization: React.FC<RiskScoreVisualizationProps> = ({
           )}
 
           <span
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-full border ${meta.badgeClass}`}
-            role="status"
-            aria-label={meta.ariaLabel}
+            className="inline-flex items-center gap-1.5"
+            role="img"
+            aria-label={`Risk score ${breakdown.compositeScore}, ${meta.label}`}
           >
-            <span>{meta.icon}</span>
-            <span>{meta.label} ({breakdown.compositeScore}/100)</span>
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-full border ${meta.badgeClass}`}
+              aria-hidden="true"
+            >
+              <span>{meta.icon}</span>
+              <span>{meta.label} ({breakdown.compositeScore}/100)</span>
+            </span>
+            <span className="sr-only">
+              Risk score {breakdown.compositeScore}, {meta.label}
+            </span>
           </span>
         </div>
       </div>

@@ -21,3 +21,14 @@ export interface RiskBreakdown {
   lastUpdated: string;
   disputeNotice?: string;
 }
+
+export const RISK_TIER_LABELS: Record<RiskTier, string> = {
+  LOW: 'Low',
+  MEDIUM: 'Medium',
+  HIGH: 'High',
+  CRITICAL: 'Critical',
+};
+
+export function getRiskTierLabel(tier: RiskTier): string {
+  return RISK_TIER_LABELS[tier] ?? tier;
+}
