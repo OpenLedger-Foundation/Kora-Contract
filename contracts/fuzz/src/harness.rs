@@ -7,6 +7,8 @@
 //! so auth-gated entry points have a real chance of hitting the authorised path
 //! instead of always failing the `require_auth` check.
 
+use std::panic::{catch_unwind, UnwindSafe};
+
 use soroban_sdk::testutils::{Address as _, EnvTestConfig, Ledger, LedgerInfo};
 use soroban_sdk::{token::StellarAssetClient, Address, Env};
 
@@ -21,6 +23,37 @@ use kora_treasury::{TreasuryContract, TreasuryContractClient};
 
 pub mod dispute;
 pub mod pool;
+
+/// Invoke a fuzz target, capturing any panic and re-raising it with the target
+/// name and a hex dump of the failing input so failures are reproducible.
+///
+/// Target signatures and the corpus format are unchanged: callers simply wrap
+/// their existing invocation in this helper.
+pub fn run_target(name: &str, input: &[u8], f: impl FnOnce(&[u8]) + UnwindSafe) {
+    let result = catch_unwind(|| f(input));
+    if let Err(payload) = result {
+        let message = if let Some(s) = payload.downcast_ref::<&str>() {
+            (*s).to_string()
+        } else if let Some(s) = payload.downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "<non-string panic payload>".to_string()
+        };
+        let hex = hex_encode(input);
+        panic!(
+            "fuzz target `{name}` panicked: {message}\ninput ({} bytes): {hex}",
+            input.len()
+        );
+    }
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
 
 pub struct Protocol<'a> {
     pub env: Env,
