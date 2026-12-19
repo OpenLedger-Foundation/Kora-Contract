@@ -636,6 +636,8 @@ mod tests {
             result.unwrap_err().unwrap(),
             FractionalizerError::InvalidShareCount
         );
+        // No wrap record must be left behind after the rejected call.
+        assert!(s.client.try_get_wrap(&1u64, &s.investor).is_err());
     }
 
     #[test]

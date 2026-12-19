@@ -39,3 +39,10 @@ where
         }
     }
 }
+
+/// Invoke a target's `run` function through the harness panic-context wrapper
+/// so that a panic prints the target name and a hex dump of the raw input
+/// before re-panicking.
+pub(crate) fn run_target(target: &str, data: &[u8], run: fn(&[u8])) {
+    crate::harness::with_panic_context(target, data, || run(data));
+}
