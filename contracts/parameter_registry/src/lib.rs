@@ -646,13 +646,16 @@ impl ParameterRegistryContract {
         key: RegistryParamKey,
         value: i128,
     ) -> Result<(), RegistryError> {
-        Self::validate_param_value(env, &key, value)?;
-        let now = env.ledger().timestamp();
         let existing = Self::get_parameter_raw(env, &key);
         let (min_value, max_value) = existing
             .as_ref()
             .map(|p| (p.min_value, p.max_value))
             .unwrap_or((0, 0));
+        if value < min_value || value > max_value {
+            return Err(RegistryError::InvalidParameterValue);
+        }
+        Self::validate_param_value(env, &key, value)?;
+        let now = env.ledger().timestamp();
         let param = RegistryParam {
             value,
             min_value,
@@ -939,6 +942,46 @@ mod tests {
             &20_000, // > 10_000 bps
         );
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_admin_set_parameter_rejects_below_minimum() {
+        let (env, id, admin) = setup();
+        let client = ParameterRegistryContractClient::new(&env, &id);
+        let before = client.get_value(&RegistryParamKey::MaxPositionBps);
+        assert_eq!(before, 5_000);
+        // MaxPositionBps has min_value = 1; 0 is just below the minimum.
+        let result = client.try_admin_set_parameter(
+            &admin,
+            &RegistryParamKey::MaxPositionBps,
+            &0,
+        );
+        assert_eq!(
+            result,
+            Err(Ok(RegistryError::InvalidParameterValue))
+        );
+        let after = client.get_value(&RegistryParamKey::MaxPositionBps);
+        assert_eq!(after, before);
+    }
+
+    #[test]
+    fn test_admin_set_parameter_rejects_above_maximum() {
+        let (env, id, admin) = setup();
+        let client = ParameterRegistryContractClient::new(&env, &id);
+        let before = client.get_value(&RegistryParamKey::MarketplaceFeeBps);
+        assert_eq!(before, 50);
+        // MarketplaceFeeBps has max_value = 10_000; 10_001 is just above the maximum.
+        let result = client.try_admin_set_parameter(
+            &admin,
+            &RegistryParamKey::MarketplaceFeeBps,
+            &10_001,
+        );
+        assert_eq!(
+            result,
+            Err(Ok(RegistryError::InvalidParameterValue))
+        );
+        let after = client.get_value(&RegistryParamKey::MarketplaceFeeBps);
+        assert_eq!(after, before);
     }
 
     #[test]

@@ -80,6 +80,7 @@ pub enum AttestationError {
     AttestationRejected = 9,
     InvalidNonce = 10,
     InvalidExpiry = 11,
+    InvalidPayload = 12,
 }
 
 // ── Storage key helpers ───────────────────────────────────────────────────────
@@ -200,10 +201,13 @@ impl DebtorAttestationContract {
         amount: i128,
         expires_at: u64,
         nonce: u64,
-        _signature: Bytes, // off-chain audit blob; auth via require_auth
+        signature: Bytes, // off-chain audit blob; auth via require_auth
     ) -> Result<(), AttestationError> {
         debtor.require_auth();
         Self::ensure_initialized(&env)?;
+        if signature.is_empty() {
+            return Err(AttestationError::InvalidPayload);
+        }
         let now = env.ledger().timestamp();
         if expires_at <= now {
             return Err(AttestationError::InvalidExpiry);
@@ -238,10 +242,13 @@ impl DebtorAttestationContract {
         amount: i128,
         expires_at: u64,
         nonce: u64,
-        _relay_sig: Bytes, // off-chain audit blob
+        relay_sig: Bytes, // off-chain audit blob
     ) -> Result<(), AttestationError> {
         relay.require_auth();
         Self::ensure_initialized(&env)?;
+        if relay_sig.is_empty() {
+            return Err(AttestationError::InvalidPayload);
+        }
         let mut data = Self::load(&env)?;
         if !data.relays.get(relay.clone()).unwrap_or(false) {
             return Err(AttestationError::RelayNotWhitelisted);
@@ -475,7 +482,7 @@ mod tests {
         let nonce = client.nonce_of(&debtor);
         assert_eq!(nonce, 0);
 
-        let sig = Bytes::new(&env);
+        let sig = Bytes::from_slice(&env, &[1u8, 2, 3]);
         client.attest(&debtor, &invoice_id, &amount, &expires_at, &nonce, &sig);
 
         assert_eq!(client.nonce_of(&debtor), 1);
@@ -502,7 +509,7 @@ mod tests {
         let amount = 10_000_000i128;
         let expires_at = env.ledger().timestamp() + 5_000;
         let nonce = client.nonce_of(&debtor);
-        let sig = Bytes::new(&env);
+        let sig = Bytes::from_slice(&env, &[1u8, 2, 3]);
 
         client.attest_via_relay(&relay, &debtor, &invoice_id, &amount, &expires_at, &nonce, &sig);
         assert_eq!(client.attestation_status(&invoice_id), AttestationStatus::Confirmed);
@@ -517,7 +524,7 @@ mod tests {
         let debtor = Address::generate(&env);
         let invoice_id = 303u64;
         let expires_at = env.ledger().timestamp() + 5_000;
-        let sig = Bytes::new(&env);
+        let sig = Bytes::from_slice(&env, &[1u8, 2, 3]);
 
         let res = client.try_attest_via_relay(&unwhitelisted, &debtor, &invoice_id, &1000i128, &expires_at, &0, &sig);
         assert_eq!(res.unwrap_err().unwrap(), AttestationError::RelayNotWhitelisted);
@@ -528,7 +535,7 @@ mod tests {
         let (env, _admin, client) = setup();
         let debtor = Address::generate(&env);
         let expires_at = env.ledger().timestamp() + 10_000;
-        let sig = Bytes::new(&env);
+        let sig = Bytes::from_slice(&env, &[1u8, 2, 3]);
 
         client.attest(&debtor, &1u64, &1000i128, &expires_at, &0, &sig);
         // Reusing nonce 0 should fail
@@ -541,7 +548,7 @@ mod tests {
         let (env, _admin, client) = setup();
         let debtor = Address::generate(&env);
         let now = env.ledger().timestamp();
-        let sig = Bytes::new(&env);
+        let sig = Bytes::from_slice(&env, &[1u8, 2, 3]);
 
         // Submitting with already expired timestamp fails
         let res = client.try_attest(&debtor, &1u64, &1000i128, &(now - 1), &0, &sig);
@@ -563,7 +570,7 @@ mod tests {
         let (env, _admin, client) = setup();
         let debtor = Address::generate(&env);
         let expires_at = env.ledger().timestamp() + 10_000;
-        let sig = Bytes::new(&env);
+        let sig = Bytes::from_slice(&env, &[1u8, 2, 3]);
 
         client.attest(&debtor, &10u64, &1000i128, &expires_at, &0, &sig);
         assert_eq!(client.attestation_status(&10u64), AttestationStatus::Confirmed);
@@ -577,5 +584,19 @@ mod tests {
         let stranger = Address::generate(&env);
         let res = client.try_reject(&stranger, &10u64);
         assert_eq!(res.unwrap_err().unwrap(), AttestationError::NotAuthorized);
+    }
+
+    #[test]
+    fn test_empty_payload_rejected() {
+        let (env, _admin, client) = setup();
+        let debtor = Address::generate(&env);
+        let invoice_id = 404u64;
+        let expires_at = env.ledger().timestamp() + 10_000;
+        let empty = Bytes::new(&env);
+
+        let res = client.try_attest(&debtor, &invoice_id, &1000i128, &expires_at, &0, &empty);
+        assert_eq!(res.unwrap_err().unwrap(), AttestationError::InvalidPayload);
+        assert!(client.get_record(&invoice_id).is_none());
+        assert_eq!(client.nonce_of(&debtor), 0);
     }
 }
