@@ -5,34 +5,50 @@
  * Each balance links to the on-chain token contract for verification.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { treasuryApi, TokenBalance } from '../services/treasuryApi';
 import { formatNumber, formatUSD } from '../utils/format';
 
-export const TreasuryBalances: React.FC = () => {
+interface TreasuryBalancesProps {
+  account?: string;
+  refreshKey?: number | string;
+}
+
+export const TreasuryBalances: React.FC<TreasuryBalancesProps> = ({ account, refreshKey }) => {
   const [balances, setBalances] = useState<TokenBalance[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
 
-  useEffect(() => {
-    loadBalances();
-    // Refresh every 30 seconds
-    const interval = setInterval(loadBalances, 30000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const loadBalances = async () => {
+  const loadBalances = useCallback(async (signal?: AbortSignal) => {
+    const requestId = ++requestIdRef.current;
     try {
       setError(null);
-      const data = await treasuryApi.getBalances();
+      const data = await treasuryApi.getBalances(signal);
+      if (signal?.aborted || requestId !== requestIdRef.current) return;
       setBalances(data);
     } catch (err) {
+      if (signal?.aborted || requestId !== requestIdRef.current) return;
       setError('Failed to load treasury balances');
       console.error(err);
     } finally {
-      setLoading(false);
+      if (!signal?.aborted && requestId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    loadBalances(controller.signal);
+    // Refresh every 30 seconds
+    const interval = setInterval(() => loadBalances(controller.signal), 30000);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+    };
+  }, [account, refreshKey, loadBalances]);
 
   const totalValueUsd = balances.reduce((sum, b) => {
     return sum + (parseFloat(b.usdValue || '0'));

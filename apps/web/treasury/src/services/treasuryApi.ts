@@ -89,8 +89,8 @@ class TreasuryApiClient {
   /**
    * Get current treasury balances across all assets
    */
-  async getBalances(): Promise<TokenBalance[]> {
-    const response = await this.api.get<TokenBalance[]>('/treasury/balances');
+  async getBalances(signal?: AbortSignal): Promise<TokenBalance[]> {
+    const response = await this.api.get<TokenBalance[]>('/treasury/balances', { signal });
     return response.data;
   }
 
