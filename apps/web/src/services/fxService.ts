@@ -1,70 +1,54 @@
-import { FxRateData, SupportedCurrency } from '../types/currency';
+// FX rate service with a short-lived in-memory cache keyed by currency pair.
 
-// Default static fallback rates (rates per 1 USD)
-const DEFAULT_RATES: Record<SupportedCurrency, number> = {
-  USD: 1.0,
-  NGN: 1520.5,
-  KES: 130.2,
-  ZAR: 18.4,
-  GHS: 14.8,
-};
-
-// Max freshness threshold: 1 hour in ms
-const STALE_THRESHOLD_MS = 60 * 60 * 1000;
-
-export class FxService {
-  private ratesCache: Map<SupportedCurrency, FxRateData> = new Map();
-
-  constructor() {
-    this.initializeDefaultRates();
-  }
-
-  private initializeDefaultRates() {
-    const now = Date.now();
-    (Object.keys(DEFAULT_RATES) as SupportedCurrency[]).forEach((currency) => {
-      this.ratesCache.set(currency, {
-        currency,
-        rateToUsd: DEFAULT_RATES[currency],
-        timestamp: now,
-        isStale: false,
-      });
-    });
-  }
-
-  public getRate(currency: SupportedCurrency): FxRateData {
-    const data = this.ratesCache.get(currency);
-    if (!data) {
-      return {
-        currency,
-        rateToUsd: DEFAULT_RATES[currency] || 1.0,
-        timestamp: Date.now(),
-        isStale: true,
-      };
-    }
-
-    const isStale = Date.now() - data.timestamp > STALE_THRESHOLD_MS;
-    return { ...data, isStale };
-  }
-
-  public updateRate(currency: SupportedCurrency, rateToUsd: number, timestamp = Date.now()): FxRateData {
-    const rateData: FxRateData = {
-      currency,
-      rateToUsd,
-      timestamp,
-      isStale: Date.now() - timestamp > STALE_THRESHOLD_MS,
-    };
-    this.ratesCache.set(currency, rateData);
-    return rateData;
-  }
-
-  public convertFromUsd(amountUsd: number, targetCurrency: SupportedCurrency): {
-    convertedAmount: number;
-    rateData: FxRateData;
-  } {
-    const rateData = this.getRate(targetCurrency);
-    const convertedAmount = amountUsd * rateData.rateToUsd;
-    return { convertedAmount, rateData };
-  }
+export interface FxRate {
+  rate: number;
+  timestamp: number;
 }
 
-export const fxService = new FxService();
+interface CacheEntry {
+  rate: number;
+  timestamp: number;
+  expiresAt: number;
+}
+
+const CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes
+
+const rateCache = new Map<string, CacheEntry>();
+
+function cacheKey(from: string, to: string): string {
+  return `${from.toUpperCase()}:${to.toUpperCase()}`;
+}
+
+export function clearFxCache(): void {
+  rateCache.clear();
+}
+
+export async function getFxRate(from: string, to: string): Promise<FxRate> {
+  const key = cacheKey(from, to);
+  const now = Date.now();
+  const cached = rateCache.get(key);
+
+  if (cached && cached.expiresAt > now) {
+    return { rate: cached.rate, timestamp: cached.timestamp };
+  }
+
+  // Failed lookups must not be cached so the next call retries.
+  const response = await fetch(
+    `/api/fx/rate?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
+  );
+
+  if (!response.ok) {
+    throw new Error(`FX rate lookup failed for ${from}->${to}: ${response.status}`);
+  }
+
+  const data = (await response.json()) as { rate: number; timestamp?: number };
+  const timestamp = data.timestamp ?? Date.now();
+
+  rateCache.set(key, {
+    rate: data.rate,
+    timestamp,
+    expiresAt: Date.now() + CACHE_TTL_MS,
+  });
+
+  return { rate: data.rate, timestamp };
+}
