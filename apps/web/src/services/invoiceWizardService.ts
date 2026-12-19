@@ -28,6 +28,7 @@ import {
   createPinningClient,
   IpfsPinningClient,
 } from './ipfsPinningClient';
+import { logServiceError } from './logger';
 
 const DRAFT_STORAGE_KEY = 'kora_invoice_wizard_draft';
 
@@ -290,6 +291,7 @@ export class InvoiceWizardService {
             : 'Pinned across all providers.',
         };
       } catch (err) {
+        logServiceError('InvoiceWizardService', 'pinDocumentToIpfs', err);
         throw InvoiceWizardService.describePinningError(err);
       }
     }
@@ -391,7 +393,8 @@ export class InvoiceWizardService {
       const content = await client.fetchPinnedContent(ipfsCid);
       if (content.byteLength === 0) return null;
       return await InvoiceWizardService.computeMetadataHash(content);
-    } catch {
+    } catch (err) {
+      logServiceError('InvoiceWizardService', 'computePinnedContentHash', err);
       return null;
     }
   }
@@ -432,7 +435,8 @@ export class InvoiceWizardService {
           amount: BigInt(parsed.details.amount),
         },
       };
-    } catch {
+    } catch (err) {
+      logServiceError('InvoiceWizardService', 'loadDraft', err);
       return null;
     }
   }
@@ -480,20 +484,25 @@ export class InvoiceWizardService {
 
     if (InvoiceWizardService.mintSubmitter) {
       const submitter = InvoiceWizardService.mintSubmitter;
-      const minted = await submitter.mint({
-        contractName: 'invoice_nft',
-        contractFunction: 'mint_invoice',
-        ipfsCid: cid,
-        metadataHashHex: validatedHashHex,
-        details,
-      });
-      return {
-        invoiceId: minted.invoiceId ?? `INV-${Date.now()}`,
-        txHash: minted.txHash,
-        mintedAt: Math.floor(Date.now() / 1000),
-        metadataHashHex: validatedHashHex ?? undefined,
-        ipfsCid: cid,
-      };
+      try {
+        const minted = await submitter.mint({
+          contractName: 'invoice_nft',
+          contractFunction: 'mint_invoice',
+          ipfsCid: cid,
+          metadataHashHex: validatedHashHex,
+          details,
+        });
+        return {
+          invoiceId: minted.invoiceId ?? `INV-${Date.now()}`,
+          txHash: minted.txHash,
+          mintedAt: Math.floor(Date.now() / 1000),
+          metadataHashHex: validatedHashHex ?? undefined,
+          ipfsCid: cid,
+        };
+      } catch (err) {
+        logServiceError('InvoiceWizardService', 'mintInvoice', err);
+        throw err;
+      }
     }
 
     const invoiceId = `INV-${Date.now()}-${Math.floor(Math.random() * 1000)}`;

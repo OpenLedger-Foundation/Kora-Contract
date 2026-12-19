@@ -5,6 +5,7 @@
  */
 
 import { TxStatusState, TxFailureClass } from '../types/txTracker';
+import { logServiceError } from './logger';
 
 export class TxTrackerService {
   public static createInitialState(): TxStatusState {
@@ -68,29 +69,34 @@ export class TxTrackerService {
     failureClass: TxFailureClass,
     rawError: string,
   ): TxStatusState {
-    let userMsg = 'Transaction failed.';
+    try {
+      let userMsg = 'Transaction failed.';
 
-    switch (failureClass) {
-      case 'simulation_failed':
-        userMsg = 'Simulation error: Pre-flight check failed. Contract bounds or inputs may be invalid.';
-        break;
-      case 'submission_failed':
-        userMsg = 'Signature or Submission error: Transaction was rejected or failed RPC broadcast.';
-        break;
-      case 'on_chain_execution_failed':
-        userMsg = 'Execution error: On-chain transaction reverted during execution.';
-        break;
-      case 'timeout_unconfirmed':
-        userMsg = 'Confirmation timeout: Transaction has not yet confirmed. Polling continues in background.';
-        break;
+      switch (failureClass) {
+        case 'simulation_failed':
+          userMsg = 'Simulation error: Pre-flight check failed. Contract bounds or inputs may be invalid.';
+          break;
+        case 'submission_failed':
+          userMsg = 'Signature or Submission error: Transaction was rejected or failed RPC broadcast.';
+          break;
+        case 'on_chain_execution_failed':
+          userMsg = 'Execution error: On-chain transaction reverted during execution.';
+          break;
+        case 'timeout_unconfirmed':
+          userMsg = 'Confirmation timeout: Transaction has not yet confirmed. Polling continues in background.';
+          break;
+      }
+
+      return {
+        ...current,
+        state: failureClass === 'timeout_unconfirmed' ? 'timeout' : 'failed',
+        failureClass,
+        userFacingMessage: userMsg,
+        rawErrorDetails: rawError,
+      };
+    } catch (error) {
+      logServiceError('TxTrackerService', 'transitionToFailure', error);
+      throw error;
     }
-
-    return {
-      ...current,
-      state: failureClass === 'timeout_unconfirmed' ? 'timeout' : 'failed',
-      failureClass,
-      userFacingMessage: userMsg,
-      rawErrorDetails: rawError,
-    };
   }
 }

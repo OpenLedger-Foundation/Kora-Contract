@@ -192,6 +192,16 @@ pub enum DataKey {
 
 /// Investor preference to auto-compound a matured position's payout into a
 /// target listing instead of withdrawing to the wallet (#578).
+/// Read-only health snapshot for `financing_pool` (#1283).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Health {
+    pub paused: bool,
+    pub total_deposits: i128,
+    pub total_outstanding: i128,
+    pub config_version: u32,
+}
+
 #[contracttype]
 #[derive(Clone, Debug)]
 pub struct AutoCompoundPref {
@@ -286,6 +296,31 @@ impl FinancingPoolContract {
     pub fn schema_version(env: Env) -> u32 {
         kora_shared::migration::read_version(&env, &DataKey::SchemaVersion.into_val(&env))
     }
+
+    /// Read-only health view reporting pause state and pool totals.
+    ///
+    /// Uses only existing storage keys; no new storage is written.
+    pub fn get_health(env: Env) -> Result<Health, FinancingPoolError> {
+        let paused = Self::is_paused(&env);
+        let stats: ProtocolStats = env
+            .storage()
+            .instance()
+            .get(&DataKey::ProtocolStats)
+            .unwrap_or(ProtocolStats {
+                pools_opened: 0,
+                total_repaid: 0,
+                pools_defaulted: 0,
+                active_pools: 0,
+            });
+        let config_version = Self::schema_version(env.clone());
+        Ok(Health {
+            paused,
+            total_deposits: stats.total_repaid,
+            total_outstanding: stats.active_pools as i128,
+            config_version,
+        })
+    }
+=======
 
     pub fn set_dispute_escrow(env: Env, admin: Address, escrow: Address) -> Result<(), FinancingPoolError> {
         admin.require_auth();
@@ -4086,6 +4121,24 @@ mod tests {
         let wasm_hash = BytesN::from_array(&env, &[0xAAu8; 32]);
         // Should not error (proposal stored; execution would need timelock to elapse).
         assert!(client.try_propose_upgrade(&admin, &wasm_hash).is_ok());
+    }
+
+    #[test]
+    fn test_get_health_reports_pause_state_and_totals() {
+        let (env, admin, _nft, _treasury, ac, client) = setup();
+        seed_pool(&env, &client.address, 1u64, 1000i128);
+
+        let before = client.get_health();
+        assert!(!before.paused, "pool should start unpaused");
+
+        let ac_client = kora_access_control::AccessControlContractClient::new(&env, &ac);
+        ac_client.pause(&admin);
+
+        let after = client.get_health();
+        assert!(after.paused, "pause flag must flip after pause");
+        assert_eq!(before.total_deposits, after.total_deposits);
+        assert_eq!(before.total_outstanding, after.total_outstanding);
+        assert_eq!(before.config_version, after.config_version);
     }
 } // end mod tests
 

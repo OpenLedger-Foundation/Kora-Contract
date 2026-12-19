@@ -10,6 +10,7 @@ import {
   RepaymentDueStatus,
   RepaymentExecutionResult,
 } from '../types/repayment';
+import { logServiceError } from './logger';
 
 export class RepaymentService {
   /**
@@ -87,21 +88,26 @@ export class RepaymentService {
     amountToPay: bigint,
     currentTimestamp: number = Math.floor(Date.now() / 1000),
   ): Promise<RepaymentExecutionResult> {
-    const details = this.calculateRepaymentDetails(invoice, currentTimestamp);
-    const validationError = this.validateRepaymentAmount(amountToPay, details);
-    if (validationError) {
-      throw new Error(validationError);
+    try {
+      const details = this.calculateRepaymentDetails(invoice, currentTimestamp);
+      const validationError = this.validateRepaymentAmount(amountToPay, details);
+      if (validationError) {
+        throw new Error(validationError);
+      }
+
+      const isFullRepayment = amountToPay >= details.totalAmountDue;
+      const txHash = `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`;
+
+      return {
+        invoiceId: invoice.invoiceId,
+        repaidAmount: amountToPay,
+        isFullRepayment,
+        txHash,
+        repaidAt: currentTimestamp,
+      };
+    } catch (error) {
+      logServiceError('RepaymentService', 'executeRepayment', error);
+      throw error;
     }
-
-    const isFullRepayment = amountToPay >= details.totalAmountDue;
-    const txHash = `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`;
-
-    return {
-      invoiceId: invoice.invoiceId,
-      repaidAmount: amountToPay,
-      isFullRepayment,
-      txHash,
-      repaidAt: currentTimestamp,
-    };
   }
 }

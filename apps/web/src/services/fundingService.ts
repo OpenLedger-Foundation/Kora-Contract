@@ -1,4 +1,5 @@
 import { ConcentrationCapCheck, FeeBreakdown, ListingFundingState, YieldPreview } from '../types/funding';
+import { logServiceError } from './logger';
 
 export class FundingService {
   private readonly DEFAULT_PLATFORM_FEE_PCT = 0.5; // 0.5% fee
