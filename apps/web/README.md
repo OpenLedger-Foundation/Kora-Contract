@@ -88,6 +88,22 @@ transaction, or move funds. They are not a live-wallet integration certification
 - **Components**: `WaveDashboard`, `WaveIssueList`, `ContributorLeaderboard`, `WaveStatsOverview`, `waveService`.
 - **Documentation**: See `README_WAVE.md` for detailed guide.
 
+## Treasury app
+
+The treasury dashboard is a **separate package** that lives alongside the main web app at `apps/web/treasury/`. It has its own `package.json` and `vite.config.ts`, and its source code lives under `apps/web/treasury/src/`. It is not built or started by the root `apps/web` scripts.
+
+To install and start it:
+
+```bash
+cd apps/web/treasury
+npm install
+npm run dev
+```
+
+Other available scripts include `npm run build` and `npm run type-check`.
+
+For details on the treasury app's features and configuration, see [apps/web/treasury/README.md](./treasury/README.md).
+
 ## Verification & Testing
 Run unit tests and verification via:
 ```bash

@@ -14,6 +14,7 @@ Thank you for your interest in contributing to Kora. This is an open-source prot
 - [Commit Conventions](#commit-conventions)
 - [Pull Request Process](#pull-request-process)
 - [Testing Requirements](#testing-requirements)
+- [Make Targets](#make-targets)
 - [Security Vulnerabilities](#security-vulnerabilities)
 - [Style Guide](#style-guide)
 
@@ -147,6 +148,37 @@ cargo test --all
 ```
 
 All three must pass with no errors or warnings before opening a PR.
+
+### Make Targets
+
+The `Makefile` wraps the commands above (and a few extras) into targets you can run
+from the repository root. The most common ones:
+
+| Target | Command | Purpose |
+|--------|---------|---------|
+| `build` | `make build` | Build all contracts for `wasm32-unknown-unknown`. Run before testing or deploying. |
+| `build-optimized` | `make build-optimized` | Build release WASM artifacts with size optimization. Use when preparing a release. |
+| `test` | `make test` | Run all unit and integration tests. Run before opening a PR. |
+| `test-verbose` | `make test-verbose` | Run all tests with stdout output. Use when debugging a failing test. |
+| `fmt` | `make fmt` | Format all code with `cargo fmt`. Run before committing. |
+| `lint` | `make lint` | Run `cargo clippy` with `-D warnings`. Run before opening a PR. |
+| `check` | `make check` | Type-check the workspace without producing artifacts. Quick sanity check while iterating. |
+| `check-access-matrix` | `make check-access-matrix` | Verify the access-control matrix is consistent. Run when touching auth logic. |
+| `audit` | `make audit` | Run `cargo audit` against known vulnerabilities. Run periodically or when changing dependencies. |
+| `coverage` | `make coverage` | Generate a workspace-wide test coverage report. Use to check coverage before a PR. |
+| `coverage-per-contract` | `make coverage-per-contract` | Generate coverage broken down per contract. Use when reviewing a single contract's coverage. |
+| `fuzz` | `make fuzz` | Run the fuzz targets for a short session. Use when changing parsing or arithmetic. |
+| `fuzz-deep` | `make fuzz-deep` | Run an extended fuzz session. Use before merging security-sensitive changes. |
+| `mutants` | `make mutants` | Run mutation testing across the workspace. Use to validate test strength. |
+| `mutants-focus-financing-pool` | `make mutants-focus-financing-pool` | Run mutation testing scoped to the financing pool contract. |
+| `mutants-focus-treasury` | `make mutants-focus-treasury` | Run mutation testing scoped to the treasury contract. |
+| `mutants-baseline` | `make mutants-baseline` | Record a mutation-testing baseline for later comparison. |
+| `setup` | `make setup` | Install the required toolchain and targets. Run once after cloning. |
+| `sizes` | `make sizes` | Report compiled WASM sizes per contract. Use to catch size regressions. |
+| `clean` | `make clean` | Remove build artifacts. Use when a build looks stale. |
+| `help` | `make help` | List all available targets with descriptions. |
+| `deploy-testnet` | `make deploy-testnet` | Deploy contracts to Stellar testnet. Maintainers only. |
+| `deploy-mainnet` | `make deploy-mainnet` | Deploy contracts to Stellar mainnet. Maintainers only. |
 
 ### Pre-commit Hooks
 
