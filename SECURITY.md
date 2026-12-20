@@ -12,11 +12,11 @@
 
 ### Submission
 
-**GitHub Security Advisory:** [OpenLedger-Foundation/Kora-Contract Security Advisories](https://github.com/OpenLedger-Foundation/Kora-Contract/security/advisories/new)
+**GitHub Security Advisory (Private Vulnerability Reporting):** [OpenLedger-Foundation/Kora-Contract Security Advisories](https://github.com/OpenLedger-Foundation/Kora-Contract/security/advisories/new)
 
-**Email:** security@openledger.info / security@kora.finance
+This is the only supported private submission channel. Reports submitted through this form are visible only to repository maintainers and the reporter.
 
-If private vulnerability reporting is undergoing configuration or unavailable on GitHub, security researchers can contact the core security team directly via GitHub security contacts or email security@openledger.info.
+> **Maintainers:** Private Vulnerability Reporting must be enabled in the repository under **Settings > Security > Private vulnerability reporting**. If the form above returns a 404, the feature is not enabled yet — enable it before publishing this policy.
 
 **Required Information:**
 - Description of the vulnerability

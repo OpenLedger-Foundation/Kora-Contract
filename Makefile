@@ -2,7 +2,7 @@
 # Kora Protocol — Makefile
 # =============================================================================
 
-.PHONY: build test clean fmt lint check check-access-matrix audit coverage coverage-per-contract deploy-testnet deploy-mainnet fuzz fuzz-deep help build-optimized test-verbose setup sizes
+.PHONY: build test clean fmt lint check check-access-matrix audit coverage coverage-per-contract deploy-testnet deploy-mainnet fuzz fuzz-deep help build-optimized test-verbose setup sizes hooks
 
 WASM_TARGET := wasm32-unknown-unknown
 CONTRACTS   := access_control invoice_nft marketplace financing_pool treasury risk_registry price_oracle tranche dispute_resolution dispute_escrow governance governance_voting parameter_registry debtor_attestation secondary_market referral_rewards verifier_nomination fractionalizer vesting
@@ -61,6 +61,7 @@ help:
 	@echo ""
 	@echo "Utility targets:"
 	@echo "  setup                Install Rust target and required tools"
+	@echo "  hooks                Install and enable the pre-commit hooks (.pre-commit-config.yaml)"
 	@echo "  sizes                Display WASM artifact sizes for all contracts"
 	@echo "  clean                Remove all build artifacts"
 	@echo "  help                 Display this help message"
@@ -259,6 +260,16 @@ deploy-mainnet: build-optimized
 setup:
 	rustup target add $(WASM_TARGET)
 	cargo install stellar-cli --locked
+
+# Install and enable the git hooks declared in .pre-commit-config.yaml.
+# Requires the `pre-commit` CLI (pipx install pre-commit / pip install pre-commit).
+hooks:
+	@command -v pre-commit >/dev/null 2>&1 || { \
+		echo "Error: pre-commit not found. Install with: pipx install pre-commit (or pip install pre-commit)"; \
+		exit 1; \
+	}
+	pre-commit install
+	@echo "Pre-commit hooks installed. Run 'pre-commit run --all-files' to check the whole repo."
 
 sizes: build
 	@echo "WASM sizes:"

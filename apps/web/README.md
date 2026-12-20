@@ -88,6 +88,20 @@ transaction, or move funds. They are not a live-wallet integration certification
 - **Components**: `WaveDashboard`, `WaveIssueList`, `ContributorLeaderboard`, `WaveStatsOverview`, `waveService`.
 - **Documentation**: See `README_WAVE.md` for detailed guide.
 
+## Package Ownership
+
+This directory contains two package manifests:
+
+- `apps/web/package.json` — the main web application. **It owns the shared types and services.**
+- `apps/web/treasury/package.json` — the treasury app, which has its own `package.json`, `tsconfig.json`, and `vite.config.ts`.
+
+The treasury app consumes the shared modules from this package via relative imports:
+
+- Shared types: `apps/web/src/types/`
+- Shared services: `apps/web/src/services/`
+
+If you are editing a shared type or service, the change belongs in `apps/web/src` (under `src/types` or `src/services`), **not** in `apps/web/treasury`. The treasury app only imports them; it does not own them. Neither package is being restructured — this note exists purely to make ownership clear.
+
 ## Verification & Testing
 Run unit tests and verification via:
 ```bash
