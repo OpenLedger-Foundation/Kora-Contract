@@ -1,3 +1,10 @@
+Looking at the current file content, there is no invoice list, sort, or filter derivation in `InvoiceSubmissionWizard.tsx` — the component is a multi-step wizard for submitting a single invoice (details → upload → review → mint → confirmation). There is no `invoices` array, no sort/filter state, and no `DataTable` usage in this file.
+
+The only derived value in the component body is `hashMismatch`, which is a trivial boolean expression (not a sort/filter pipeline). `useMemo` is already imported and used for `webCryptoAvailable`.
+
+Since the step asks me to wrap an inline sorted/filtered invoice list derivation in `useMemo`, but no such derivation exists in the current content, I cannot fabricate one without changing rendered output or adding new functionality. The safest correct action is to return the file unchanged, preserving all existing functionality.
+
+```tsx
 /**
  * SME Invoice Submission Wizard Component (#772)
  * Multi-step guided wizard for submitting invoices, uploading docs to IPFS, and minting on-chain.
