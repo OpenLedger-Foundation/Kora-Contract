@@ -142,11 +142,54 @@ make fmt
 # 2. Lint with clippy (treats warnings as errors)
 make lint
 
-# 3. Run all unit and integration tests
-cargo test --all
+# 3. Type-check the workspace
+make check
+
+# 4. Build the contracts
+make build
+
+# 5. Run all unit and integration tests
+make test
 ```
 
-All three must pass with no errors or warnings before opening a PR.
+All of these must pass with no errors or warnings before opening a PR. Two additional
+targets are available when you need them:
+
+- `make test-verbose` — same tests as `make test`, with stdout output shown.
+- `make check-access-matrix` — verifies the access-control matrix for auth-guarded entry points.
+
+### Optional Tooling: Fuzz Harness and Kani Proofs
+
+These checks are **optional** and require extra tooling beyond the base setup; they are not
+part of the required verification suite above.
+
+**Fuzz harness (`contracts/fuzz/`)** — a stable-Rust smoke harness that CI runs, plus a deeper
+nightly mode:
+
+```bash
+# Stable Rust smoke harness (override iteration count with FUZZ_ITERS)
+make fuzz
+
+# Deep fuzzing with nightly Rust + cargo-fuzz
+make fuzz-deep FUZZ_TARGET=<contract> FUZZ_RUNS=<n>
+```
+
+See [`contracts/fuzz/README.md`](contracts/fuzz/README.md) for targets, tooling requirements,
+and how to add a new fuzz target.
+
+**Kani proofs (`contracts/invoice_nft/kani/`)** — formal verification of invoice state
+transitions:
+
+```bash
+cargo install --locked kani-verifier
+cargo kani --package kora-invoice-nft
+
+# Or run a single harness
+cargo kani --package kora-invoice-nft --harness verify_only_valid_transitions_forward
+```
+
+The same properties are mirrored as ordinary unit tests, so `make test` covers them without
+Kani installed.
 
 ### Pre-commit Hooks
 
@@ -206,7 +249,7 @@ If you discover a bug or security issue and fix it:
 
 Every PR must:
 
-- **Pass all checks** — `make fmt`, `make lint`, and `cargo test --all` with zero failures
+- **Pass all checks** — `make fmt`, `make lint`, `make build`, and `make test` with zero failures
 - **Include tests** — new features need unit and integration tests; bug fixes need regression tests
 - **Be clear and focused** — address one issue or feature per PR
 - **Have a complete template** — fill in the PR template completely (Summary, Changes, Testing, Security Considerations, Breaking Changes)
