@@ -24,6 +24,30 @@ and `get_values_batch` provide read access for contracts and off-chain clients.
 Persistent values, proposals, and audit entries receive TTL extensions on writes.
 Consumers caching a value must refresh it after updates.
 
+## Key format
+
+Keys are not free-text strings — every call site (`get_parameter`, `get_value`,
+`get_values_batch`, `propose_param_update`, `admin_set_parameter`, etc.) takes
+a `RegistryParamKey` value, a `#[contracttype]` enum defined in
+`contracts/shared/src/types.rs` with one variant per governable parameter
+(e.g. `RegistryParamKey::TreasuryFeeBps`, `RegistryParamKey::GracePeriodSecs`).
+There is no string-keyed or path-keyed lookup, and no construction step beyond
+selecting the matching variant — a key either names an existing variant or the
+call does not compile. Adding a new governable parameter means adding a new
+variant there and handling it in this contract's `set_parameter` dispatch, not
+registering a new string.
+
+Each key has a fixed `(min, max)` bound enforced by `parameter_bounds` in
+`src/lib.rs`: `GracePeriodSecs` is bounded to `0..=90 days` (in seconds),
+`MaxPositionBps` to `1..=10_000`, and every other key defaults to `0..=10_000`.
+A proposed or admin-set value outside its key's bound is rejected with
+`RegistryError::ParamValueOutOfBounds` — there is no key shape this contract
+accepts that it does not also independently bound-check by value.
+
+This README previously had no key-construction examples to go stale in the
+first place; see `sdk/README.md`'s "Parameter registry keys" section for the
+off-chain client's current, matching usage of the same enum variants.
+
 ## Tests and CI
 
 ```sh

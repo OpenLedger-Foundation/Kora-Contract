@@ -5,19 +5,29 @@ the most financially critical contract in the Kora protocol.
 
 ## Scope
 
-Five core invariants are modelled and checked:
+Six invariants are modelled and checked. Each maps directly to a named
+checker function in `model.rs`, exercised by an enumeration driver in
+`invariants.rs`:
 
-| # | Invariant | Plain-English Statement |
-|---|---|---|
-| I1 | **Solvency** | The pool's token balance is always ≥ the sum of all unclaimed investor positions. No investor can be owed more than what is held. |
-| I2 | **No double-payout** | For any closed pool, the total amount transferred to investors across all `distribute_yield` calls equals exactly `repaid_amount`. No investor receives yield twice. |
-| I3 | **Correct proportional yield-share** | Each investor's payout is `repaid_amount × share_bps / 10_000` (normalized for token decimals). The sum of all investor payouts equals `repaid_amount` (up to rounding dust distributed to the first position). |
-| I4 | **Partial-repayment solvency** | After every partial repayment tranche distributed via `repay_partial`, the pool's balance must remain ≥ the sum of investor contributed amounts. No partial payout leaves the pool unable to cover future obligations. |
-| I5 | **No partial-repayment overpayment** | The cumulative `repaid_amount` across all `repay_partial` and `repay` calls must never exceed `total_owed`. Each individual investor's cumulative `yield_claimed` must not exceed their pro-rata share of `total_owed`. |
+| # | Invariant | Plain-English Statement | Checked by (`model.rs`) | Driven by (`invariants.rs`) |
+|---|---|---|---|---|
+| I1 | **Solvency** | The pool's token balance is always ≥ the sum of all unclaimed investor positions. No investor can be owed more than what is held. | `check_solvency` | `run_exhaustive_check` |
+| I2 | **No double-payout** | For any closed pool, the total amount transferred to investors across all `distribute_yield` calls equals exactly `repaid_amount`. No investor receives yield twice. | `check_no_double_payout` | `run_exhaustive_check` |
+| I3 | **Correct proportional yield-share** | Each investor's payout is `repaid_amount × share_bps / 10_000` (normalized for token decimals). The sum of all investor payouts equals `repaid_amount` (up to rounding dust distributed to the first position). | `check_proportional_yield` | `run_exhaustive_check` |
+| I4 | **Partial-repayment solvency** | After every partial repayment tranche distributed via `repay_partial`, the pool's balance must remain ≥ the sum of investor contributed amounts. No partial payout leaves the pool unable to cover future obligations. | `check_partial_repayment_solvency` | `run_partial_repay_check` (also re-checked across decimal configurations by `run_multi_asset_check`) |
+| I5 | **No partial-repayment overpayment** | The cumulative `repaid_amount` across all `repay_partial` and `repay` calls must never exceed `total_owed`. Each individual investor's cumulative `yield_claimed` must not exceed their pro-rata share of `total_owed`. | `check_no_overpayment` | `run_partial_repay_check` (also re-checked across decimal configurations by `run_multi_asset_check`) |
+| I6 | **Share-bps sum** | For a fully-funded pool, the sum of every investor's `share_bps` must not exceed `10_000` (100%); partial pools may sum to less. | `check_share_bps_sum` | `run_share_bps_sum_check` |
 
 I4 and I5 were added to the model to cover the partial-repayment extension
 (`repay_partial`) landing in this wave, which was not present when I1–I3 were
-originally specified.
+originally specified. I6 was added alongside I4/I5 to guard the underlying
+`share_bps` computation itself, independent of any repayment path.
+
+A seventh property — the freeze overlay (`FreezeOverlay::Active`/`Frozen`
+blocking `record_position`/`repay_partial` while read-only views stay legal)
+— is exercised directly against `PoolState` rather than through a named
+checker function in `invariants.rs`; see `formal_freeze_overlay_blocks_fund_and_positions`
+in `contracts/financing_pool/tests/formal_model.rs` and Assumption A9 below.
 
 ## Approach: Exhaustive State-Space Model in Rust
 
@@ -77,7 +87,8 @@ sum        = 9_999_339   (668 stroops short of 10_000_007)
 
 **Remediation:** `distribute_yield` now calculates a `remainder` after
 distributing all proportional payouts and credits it to the first investor
-in the position map.  See regression test `test_yield_dust_remainder_credited`
+in the position map.  See regression test
+`test_yield_dust_remainder_credited_to_first_investor`
 in `contracts/tests/financing_pool_formal_regressions.rs`.
 
 **Status:** ✅ Remediated. Regression test added.
@@ -144,7 +155,7 @@ explicitly asserts this returns `Err`, not `Ok` or a panic.
 ## Running the Model
 
 ```bash
-# Run all invariant checks (I1–I5, multi-asset, adversarial):
+# Run all invariant checks (I1–I6, multi-asset, adversarial, freeze overlay):
 cargo test -p kora-financing-pool --test formal_model -- --nocapture
 
 # Run with thorough bounds (~30 s, larger enumeration):

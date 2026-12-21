@@ -319,7 +319,10 @@ Cast a vote on a proposal.
 - Must have voting weight > 0
 - Proposal must not be expired or executed
 - For quadratic: credits must be > 0 and ≤ voting weight
-- Vesting contract must be set (fails closed with `VestingNotConfigured` if not)
+- If no vesting contract is set, falls back to the manually set `VotingWeight`
+  storage rather than failing — see [Fallback behavior](#weight-sources).
+  `GovernanceError::VestingNotConfigured` is declared but not currently
+  returned by this path (see [Error Codes](#error-codes)).
 - Weight is computed from the vesting contract at the snapshot timestamp (`proposal.created_at`)
 
 ```rust
@@ -343,6 +346,34 @@ pub fn execute_proposal(
 ```
 
 Execute a proposal (admin only). Requires quorum to be met.
+
+## Error Codes
+
+Every entrypoint returns `Result<_, GovernanceError>`. Each row below names
+the variant exactly as it appears in `src/lib.rs`'s `GovernanceError` enum
+and states the condition that actually triggers it in the current source.
+
+| # | Variant | Condition | Retryable? |
+|---|---|---|---|
+| 1 | `AlreadyInitialized` | `initialize` called when `DataKey::Admin` is already set. | No — the contract is already initialized; this call can never succeed again. |
+| 2 | `NotInitialized` | Any admin-gated call (e.g. `set_voting_weight`, `set_vesting_contract`, `execute_proposal`) made before `initialize` has set `DataKey::Admin`. | No, not by resubmitting — only after `initialize` is called first. |
+| 3 | `NotAdmin` | Admin-gated call where the caller does not match the stored `Admin` address. | No — requires signing with the actual admin address, not a retry. |
+| 4 | `InvalidAddress` | `initialize`/`set_vesting_contract` pass an address equal to the contract's own address (`require_not_self`); or `delegate` is called with `delegator == delegate` (self-delegation). | No — requires passing a different address. |
+| 5 | `ProposalNotFound` | `vote` or `execute_proposal` reference a `proposal_id` with no stored `Proposal`. | No — the id is wrong or the proposal was never created. |
+| 6 | `ProposalExpired` | `vote` or `execute_proposal` called after `env.ledger().timestamp() > proposal.expires_at`. | No — time only moves forward. |
+| 7 | `ProposalAlreadyExecuted` | `vote` or `execute_proposal` called on a proposal where `proposal.executed == true`. | No — execution is final. |
+| 8 | `AlreadyVoted` | `vote` called by an address that already has a `VoteRecord` for this `proposal_id`. | No — one vote per address per proposal, permanently. |
+| 9 | `InsufficientVotingWeight` | Three distinct sites: (a) `set_voting_weight` called with `weight < 0`; (b) `vote` where the caller's resolved base weight (vesting balance, or fallback `VotingWeight`) is `<= 0`; (c) `execute_proposal` where `votes_for + votes_against + votes_abstain < proposal.quorum_required`. | (a) No, not with the same negative value. (b) Yes, if the admin sets a positive weight or the voter's vested balance later becomes positive — before the proposal expires for case (b)'s proposal-bound calls. (c) Yes — call again after more votes are cast, as long as the proposal has not expired. |
+| 10 | `InvalidProposalType` | Declared in the enum but not currently returned by any code path in this contract. | N/A — not reachable as of this version. |
+| 11 | `InvalidVotingMode` | Declared in the enum but not currently returned by any code path in this contract. | N/A — not reachable as of this version. |
+| 12 | `CircularDelegation` | `delegate` called where the target `delegate` has already delegated back to the caller (`delegate → delegator`). | No, not while that reverse delegation stands — the other party must revoke first. |
+| 13 | `ArithmeticOverflow` | Any `checked_add`/`checked_mul` failure: `expires_at` computation in `create_proposal`, vote-tally updates in `vote`, or the quorum sum in `execute_proposal`. | No, not with the same inputs — values are already at `i128`'s range limit. |
+| 14 | `InvalidVoiceCredits` | `vote` under `VotingMode::Quadratic` where `voice_credits <= 0` or `voice_credits > base_weight`. | Yes — resubmit with a valid `voice_credits` value. |
+| 15 | `QuadraticVotingNotAllowed` | `create_proposal` with `(ProposalType::Financial, VotingMode::Quadratic)`. | Yes — resubmit with `VotingMode::Standard` for a Financial proposal. |
+| 16 | `DelegationNotFound` | `revoke_delegation` called by an address with no stored `Delegation` entry. | No — there is nothing to revoke. |
+| 17 | `Reentrancy` | Mapped from `CommonError::Reentrancy` via the `From<CommonError>` impl, but no call in this contract (`require_not_self` is the only shared-validation call made) can currently produce `CommonError::Reentrancy`. | N/A — not reachable as of this version. |
+| 18 | `VestingNotConfigured` | Declared in the enum, but `get_base_weight_at_snapshot` falls back to the manual `VotingWeight` storage when no vesting contract is set rather than returning this error (see [Fallback behavior](#weight-sources)). | N/A — not reachable as of this version. |
+| 19 | `VestingContractError` | Declared in the enum, but the cross-contract call to the vesting contract in `get_base_weight_at_snapshot` uses `env.invoke_contract` unguarded — a failure there panics/traps the transaction instead of returning this error. | N/A — not reachable as of this version; a genuine vesting-contract failure aborts the whole call rather than surfacing here. |
 
 ## Edge Cases & Constraints
 
