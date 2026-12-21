@@ -11,10 +11,10 @@ Soroban clients, hunting for panics, unchecked overflows, and unexpected
 | --- | --- |
 | `src/harness.rs` | Deploys and wires the full protocol into a fresh `Env` per input |
 | `src/gen.rs` | Turns raw fuzz bytes into Soroban values, skewed toward boundaries |
-| `src/targets/<contract>.rs` | `run(&[u8])` per contract: decode an op sequence, apply via `try_*` |
+| `src/targets/<module>.rs` | `run(&[u8])` per contract: decode an op sequence, apply via `try_*` |
 | `tests/smoke.rs` | Deterministic stable-Rust harness (the CI check) |
-| `fuzz/` | `cargo-fuzz` / libFuzzer targets (nightly), calling the same `run` fns |
-| `corpus/<contract>/` | Seed inputs (fixture-derived constants + edge byte patterns) |
+| `fuzz/fuzz_targets/fuzz_<target>.rs` | `cargo-fuzz` / libFuzzer targets (nightly), calling the same `run` fns |
+| `corpus/<corpus-dir>/` | Seed inputs (fixture-derived constants + edge byte patterns), one directory per *corpus name* below — not always the same as the module or target name, see the table |
 
 ## Running
 
@@ -40,10 +40,59 @@ make fuzz-deep FUZZ_TARGET=marketplace FUZZ_RUNS=5000000
 cd contracts/fuzz/fuzz && cargo +nightly fuzz run fuzz_marketplace
 ```
 
-Targets: `fuzz_access_control`, `fuzz_invoice_nft`, `fuzz_marketplace`,
-`fuzz_financing_pool`, `fuzz_treasury`, `fuzz_risk_registry`,
-`fuzz_price_oracle`, `fuzz_marketplace_fee`, `fuzz_dispute_resolution`,
-`fuzz_secondary_market_settlement`.
+### Targets and corpus directories
+
+| `cargo-fuzz` target | `src/targets` module | Corpus directory | Notes |
+| --- | --- | --- | --- |
+| `fuzz_access_control` | `access_control` | `corpus/access_control/` | |
+| `fuzz_invoice_nft` | `invoice_nft` | `corpus/invoice_nft/` | |
+| `fuzz_marketplace` | `marketplace` | `corpus/marketplace/` | General marketplace lifecycle |
+| `fuzz_marketplace_fee` | `marketplace_fee` | `corpus/marketplace_fee/` | Dedicated INV-FEE-1..7 harness, separate corpus/seed from `fuzz_marketplace` |
+| `fuzz_financing_pool` | `financing_pool` | `corpus/financing_pool/` | |
+| `fuzz_treasury` | `treasury` | `corpus/treasury/` | |
+| `fuzz_risk_registry` | `risk_registry` | `corpus/risk_registry/` | |
+| `fuzz_price_oracle` | `price_oracle` | `corpus/price_oracle/` | |
+| `fuzz_dispute_resolution` | `dispute_resolution` | `corpus/dispute_resolution/` | See [#919](#dispute-state-transitions-919) below |
+| `fuzz_secondary_market_settlement` | `secondary_market` | `corpus/secondary_market_settlement/` | General smoke/CI harness for the module |
+| *(no separate `cargo-fuzz` binary; CI-only, issue #918)* | `secondary_market` | `corpus/secondary_market/` | Separate seed corpus for CEI-ordering invariants, same `run` fn as the row above |
+
+`secondary_market` is the one module fuzzed under two different corpus names —
+`secondary_market_settlement` (general smoke test, `fuzz_secondary_market_settlement`
+in `fuzz/fuzz_targets/`) and `secondary_market` (the CEI-ordering-specific CI test
+added for #918, stable-Rust only, no separate `cargo-fuzz` binary) — because each
+explores its target's input space independently with its own seed set and RNG seed.
+Neither `corpus/secondary_market/` nor `corpus/secondary_market_settlement/` has any
+seed files committed yet; `replay_corpus()` silently no-ops on a missing directory,
+so both currently run only the randomised-RNG portion of the smoke test, with no
+regression corpus. Seeding those two directories is tracked separately and out of
+scope for this doc.
+
+### Running a single target
+
+Smoke harness, one target only:
+
+```
+cargo test -p kora-fuzz --test smoke fuzz_marketplace -- --ignored --nocapture
+```
+
+(substitute any `cargo-fuzz` target name from the table above, e.g. `fuzz_dispute_resolution`)
+
+Deep fuzzing, one target only:
+
+```
+make fuzz-deep FUZZ_TARGET=marketplace FUZZ_RUNS=5000000
+# or directly, optionally pointing at that target's corpus directory as a seed:
+cd contracts/fuzz/fuzz && cargo +nightly fuzz run fuzz_marketplace ../corpus/marketplace
+```
+
+### Adding a new corpus seed
+
+Drop the raw input bytes as a file under the target's corpus directory from the
+table above, e.g. `corpus/dispute_resolution/<descriptive-name>`. Both the smoke
+harness (`replay_corpus()` in `tests/smoke.rs`) and `cargo-fuzz` read every file in
+that directory on the next run — no registration step beyond adding the file. See
+"When a finding is reported" below for the usual source of a new seed (a
+reproducing input from a fuzz finding).
 
 ### Dispute state transitions (#919)
 
