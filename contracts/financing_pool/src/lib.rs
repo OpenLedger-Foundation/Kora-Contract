@@ -201,6 +201,28 @@ pub struct AutoCompoundPref {
     pub target_invoice: Option<u64>,
 }
 
+/// Consolidated snapshot of the pool-economics parameters returned by
+/// `get_config`. Every field here is read via the existing individual getters
+/// (`get_late_penalty_bps`, `get_late_penalty_split`, `get_max_position_bps`,
+/// `get_grace_period`) — this struct introduces no new storage, only a single
+/// view aggregating those values (#1336).
+#[contracttype]
+#[derive(Clone, Debug)]
+pub struct PoolConfig {
+    /// Effective late-penalty rate in basis points, applied once as a flat
+    /// charge on face value the first time a repayment is made after the
+    /// invoice (or installment) due date. Not a per-day accrual.
+    pub late_penalty_bps: u32,
+    /// Portion (bps, 0-10 000) of each late-penalty payment routed to the
+    /// treasury; the remainder is distributed to investors.
+    pub late_penalty_treasury_split_bps: u32,
+    /// Maximum share (bps, 0-10 000) any single investor may hold in a pool.
+    pub max_position_bps: u32,
+    /// Grace period, in seconds, after an invoice's due date during which it
+    /// cannot yet be marked defaulted.
+    pub grace_period_seconds: u64,
+}
+
 // ── Contract ──────────────────────────────────────────────────────────────────
 
 #[contract]
@@ -692,6 +714,21 @@ impl FinancingPoolContract {
             .instance()
             .get(&DataKey::GracePeriod)
             .unwrap_or(0)
+    }
+
+    /// Returns a consolidated snapshot of pool-economics parameters (#1336).
+    /// Equivalent to calling `get_late_penalty_bps`, `get_late_penalty_split`,
+    /// `get_max_position_bps`, and `get_grace_period` individually; this view
+    /// introduces no new storage.
+    ///
+    /// **Security:** Read-only view. No authorization required.
+    pub fn get_config(env: Env) -> PoolConfig {
+        PoolConfig {
+            late_penalty_bps: Self::get_late_penalty_bps(env.clone()),
+            late_penalty_treasury_split_bps: Self::get_late_penalty_split(env.clone()),
+            max_position_bps: Self::get_max_position_bps(env.clone()),
+            grace_period_seconds: Self::get_grace_period(env),
+        }
     }
 
     /// Set the authorized marketplace contract address. Admin only.
@@ -3375,6 +3412,50 @@ mod tests {
         assert!(client
             .try_initialize(&admin, &nft, &rr, &treasury, &ac, &10_000u32, &oracle, &5_000u32, &0u64, &Address::generate(&env))
             .is_ok());
+    }
+
+    // ── get_config matches the documented PoolConfig shape (#1336) ───────────
+
+    #[test]
+    fn test_get_config_matches_initialize_values() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let contract_id = env.register_contract(None, FinancingPoolContract);
+        let client = FinancingPoolContractClient::new(&env, &contract_id);
+        let admin = Address::generate(&env);
+        let nft = Address::generate(&env);
+        let rr = Address::generate(&env);
+        let treasury = Address::generate(&env);
+        let ac = Address::generate(&env);
+        let oracle = Address::generate(&env);
+
+        client.initialize(
+            &admin, &nft, &rr, &treasury, &ac,
+            &250u32,      // late_penalty_bps
+            &oracle,
+            &5_000u32,    // max_position_bps
+            &86_400u64,   // grace_period (seconds)
+            &Address::generate(&env),
+        );
+
+        let config = client.get_config();
+        // late_penalty_bps and max_position_bps come straight from the
+        // constructor values above (no parameter_registry wired, so no
+        // override is in effect).
+        assert_eq!(config.late_penalty_bps, 250);
+        assert_eq!(config.max_position_bps, 5_000);
+        assert_eq!(config.grace_period_seconds, 86_400);
+        // Treasury split defaults to 5_000 (50%) until set_late_penalty_split
+        // is called; this matches get_late_penalty_split's own default.
+        assert_eq!(config.late_penalty_treasury_split_bps, 5_000);
+
+        client.set_late_penalty_split(&admin, &3_000u32);
+        let updated = client.get_config();
+        assert_eq!(updated.late_penalty_treasury_split_bps, 3_000);
+        // Unrelated fields must stay fixed after the split-only update.
+        assert_eq!(updated.late_penalty_bps, 250);
+        assert_eq!(updated.max_position_bps, 5_000);
+        assert_eq!(updated.grace_period_seconds, 86_400);
     }
 
     // ── max_position_bps range guard (require_valid_bps_range) ───────────────

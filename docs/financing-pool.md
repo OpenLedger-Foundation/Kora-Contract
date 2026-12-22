@@ -8,61 +8,69 @@ Investors deposit funds into a pool. SMEs draw financing against verified invoic
 
 ## Pool Configuration
 
-Pool parameters are set at initialization and govern how financing and repayment behave:
+Pool parameters are set at initialization (`initialize`) and can be read back as a
+single snapshot via the `get_config` view, which returns a `PoolConfig`:
 
-| Parameter | Type | Description |
+| Field | Type | Description |
 | --- | --- | --- |
-| `grace_period_days` | `u32` | Number of days after the invoice due date during which repayment is still accepted without triggering default. |
-| `late_fee_bps_per_day` | `u32` | Late fee accrued per day, expressed in basis points (1 bps = 0.01%) of the invoice face value. |
-| `max_late_fee_bps` | `u32` | Maximum cumulative late fee, in basis points of face value, that may accrue on a single invoice. |
+| `grace_period_seconds` | `u64` | Seconds after the invoice (or installment) due date during which the pool cannot yet be marked defaulted via `mark_default`. |
+| `late_penalty_bps` | `u32` | Flat, one-time late-penalty rate, in basis points (1 bps = 0.01%) of the invoice face value, applied the first time a repayment is made after the due date. This is not a per-day accrual. When a `parameter_registry` is wired via `set_parameter_registry`, the registry's `LatePenaltyBps` key overrides this bootstrap value. |
+| `late_penalty_treasury_split_bps` | `u32` | Portion (0-10 000 bps) of each applied late penalty routed to the treasury; the remainder is added to `total_owed` for investors. Defaults to 5 000 (50%) and is updated via `set_late_penalty_split`. |
+| `max_position_bps` | `u32` | Maximum share (0-10 000 bps) any single investor may hold in a pool. When a `parameter_registry` is wired, the registry's `MaxPositionBps` key overrides this bootstrap value. |
 
-These parameters are configurable per pool so that different trade corridors and risk profiles can apply terms that reflect local practice.
+`get_config` is a read-only view (no auth required) that aggregates the existing
+individual getters (`get_grace_period`, `get_late_penalty_bps`,
+`get_late_penalty_split`, `get_max_position_bps`); it introduces no new storage.
+
+There is no `max_late_fee_bps` field and no capped, per-day fee-accrual model —
+see "Late Penalty" below for what is actually implemented.
 
 ## Grace Period
 
 Invoices do **not** transition straight to `defaulted` once the due date passes. Instead:
 
-1. On the due date, the invoice enters a **grace period** of `grace_period_days`.
-2. During the grace period, repayment is accepted at the normal amount owed (no late fee yet).
-3. Default status is only applied **after** the grace period has fully elapsed.
+1. On the due date, the invoice (or installment) becomes eligible for a late penalty on next repayment, but `mark_default` still rejects with `GracePeriodActive` until `grace_period_seconds` has elapsed past the due date.
+2. During the grace period, `mark_default` cannot be called; the admin must wait.
+3. After the grace period has fully elapsed, the admin may call `mark_default` to close the pool as defaulted.
 
 This protects SMEs facing minor, common payment delays from an immediate default flag, which would otherwise damage their on-chain reputation and future access to financing.
 
-## Late-Fee Accrual
+## Late Penalty
 
-Once the grace period has elapsed, late fees accrue **linearly** on the outstanding amount owed:
+Unlike a daily-accruing fee, the late penalty is a **flat, one-time** charge:
 
 ```
-late_fee = face_value * late_fee_bps_per_day * days_past_grace / 10_000
+penalty = face_value * late_penalty_bps / 10_000
+treasury_cut = penalty * late_penalty_treasury_split_bps / 10_000
+investor_cut = penalty - treasury_cut
 ```
 
-- Fees are computed **lazily** at read or repay time using `env.ledger().timestamp()`; no scheduled job or keeper is required.
-- Accrued fees are added to the amount owed and are settled together with principal on repayment.
-- Accrual is capped at `max_late_fee_bps` (a configured maximum multiple of face value) to prevent unbounded growth.
-- All arithmetic uses checked operations; overflow or an exceeded cap is handled explicitly rather than silently wrapping.
+- The penalty is applied **at most once per pool** (`pool.penalty_applied` guards against re-applying it on subsequent partial repayments), the first time a repayment lands after the due date (lump-sum) or an installment's own due date (installment schedules).
+- `investor_cut` is added directly to `pool.total_owed`; `treasury_cut` is tracked separately and forwarded during yield distribution.
+- There is no accrual over time and no cap — the penalty is always exactly `late_penalty_bps` of face value, once.
+- All arithmetic uses checked operations; overflow is handled explicitly rather than silently wrapping.
 
 ### Out of Scope
 
-Compounding interest models are explicitly out of scope. Late fees accrue on the face value only, never on previously accrued fees.
+Compounding interest and per-day fee accrual are not implemented. The penalty, when it applies, is a single flat charge on face value.
 
 ## Repayment Flow
 
-1. **Before due date** — repay face value plus yield.
-2. **During grace period** — repay face value plus yield; no late fee.
-3. **After grace period** — repay face value plus yield plus accrued late fee (capped).
-4. **After grace period, unpaid** — the invoice may be marked `defaulted`.
+1. **Before due date** — repay face value plus yield, no penalty.
+2. **After due date, first repayment** — the flat late penalty (above) is applied once and added to `total_owed`, then repayment proceeds.
+3. **After due date, grace period not yet elapsed** — repayment still succeeds (the grace period only gates `mark_default`, not `repay`/`repay_partial`).
+4. **After grace period, unpaid** — the admin may call `mark_default` to close the pool as defaulted and distribute any partial repayment pro-rata.
 
 ## Edge Cases
 
-- **Grace period boundary** — repayment exactly at the grace period end timestamp is treated as on time; the first late-fee unit accrues only after that instant.
-- **Fee cap** — once accrued fees reach `max_late_fee_bps` of face value, no further fees accrue regardless of elapsed time.
-- **Checked arithmetic** — all fee and total-owed computations use checked math and fail safely on overflow.
+- **Penalty applied once** — `pool.penalty_applied` ensures a pool is never charged the late penalty twice, even across multiple partial repayments.
+- **Zero penalty rate** — if `late_penalty_bps` is 0 (or overridden to 0 via the registry), no penalty is applied regardless of lateness.
+- **Checked arithmetic** — all penalty and total-owed computations use checked math and fail safely on overflow.
 
 ## Testing
 
 Tests should cover, at minimum:
 
-- Exact-boundary timestamps at grace period start and end.
-- Fee cap enforcement (accrual stops at the configured maximum).
-- Repayment during the grace period versus after it.
-- Default only triggering after the grace period elapses.
+- `get_config` reflecting the values passed to `initialize`, and reflecting updates made via `set_late_penalty_split`.
+- The late penalty being applied exactly once per pool, split correctly between treasury and investors.
+- `mark_default` rejecting with `GracePeriodActive` before the grace period elapses, and succeeding after.
