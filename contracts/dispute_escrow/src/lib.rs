@@ -24,6 +24,10 @@ pub enum EscrowError {
     TimeoutNotReached = 8,
     TimeoutExpired = 9,
     Reentrancy = 10,
+    /// The token transfer inside `settle` failed. Distinct from `NotFound` /
+    /// `Resolved` / state errors so callers can tell a transfer failure apart
+    /// from an invalid-state rejection.
+    TransferFailed = 11,
 }
 
 #[contracttype]
@@ -210,19 +214,11 @@ impl DisputeEscrowContract {
             DISPUTE_TTL_LEDGERS,
             DISPUTE_TTL_LEDGERS,
         );
-        if pay_pool {
-            token::Client::new(env, &dispute.token).transfer(
-                &env.current_contract_address(),
-                &pool,
-                &dispute.amount,
-            );
-        } else {
-            token::Client::new(env, &dispute.token).transfer(
-                &env.current_contract_address(),
-                &dispute.payer,
-                &dispute.amount,
-            );
-        }
+        let token_client = token::Client::new(env, &dispute.token);
+        let recipient = if pay_pool { pool.clone() } else { dispute.payer.clone() };
+        token_client
+            .try_transfer(&env.current_contract_address(), &recipient, &dispute.amount)
+            .map_err(|_| EscrowError::TransferFailed)?;
         let _: () = env.invoke_contract(
             &pool,
             &Symbol::new(env, "settle_escrow"),
