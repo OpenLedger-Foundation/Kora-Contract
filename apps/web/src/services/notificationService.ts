@@ -130,6 +130,35 @@ export class NotificationService {
     };
     return this.getPreferences();
   }
+
+  /**
+   * Subscribe the browser to push notifications.
+   *
+   * Returns the resulting `PushSubscription` on success, or `null` when push
+   * is not supported. Any failure during the subscription call is logged and
+   * re-thrown so callers can distinguish a failed subscription from a user who
+   * has simply not subscribed yet.
+   */
+  public async subscribeToPush(
+    registration: ServiceWorkerRegistration,
+    applicationServerKey: string,
+  ): Promise<PushSubscription | null> {
+    if (!('PushManager' in window)) {
+      console.warn('[NotificationService] Push notifications are not supported in this browser.');
+      return null;
+    }
+
+    try {
+      const subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey,
+      });
+      return subscription;
+    } catch (err) {
+      console.error('[NotificationService] Push subscription failed:', err);
+      throw err;
+    }
+  }
 }
 
 export const notificationService = new NotificationService();
