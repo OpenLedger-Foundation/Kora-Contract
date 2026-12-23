@@ -37,6 +37,13 @@ function demoDocumentBytes(): Uint8Array {
   );
 }
 
+/**
+ * Encoded once at module load (#1364). Re-encoding the demo document on every
+ * render ran a fresh TextEncoder pass per keystroke in the details form for a
+ * byte blob whose contents never change.
+ */
+const DEMO_DOCUMENT_BYTES: Uint8Array = demoDocumentBytes();
+
 const IDLE_DOCUMENT: DocumentUpload = {
   fileName: '',
   fileSizeBytes: 0,
@@ -68,7 +75,6 @@ export const InvoiceSubmissionWizard: React.FC = () => {
   const [hashVerified, setHashVerified] = useState<boolean | null>(null);
   const [webCryptoSupported, setWebCryptoSupported] = useState(true);
 
-  const [validationErrors, setValidationErrors] = useState<InvoiceValidationError[]>([]);
   const [mintResult, setMintResult] = useState<MintResult | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -133,6 +139,22 @@ export const InvoiceSubmissionWizard: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [document]);
 
+  /**
+   * Derived validation list (#1364): memoized on (step, details) so a keystroke
+   * recomputes validation only when the details object itself changed, and
+   * unrelated re-renders (upload progress ticks, mint-result updates) reuse the
+   * previously computed list instead of re-running the full validation pass.
+   */
+  const validationErrors = useMemo<InvoiceValidationError[]>(
+    () => (step === 'details' ? InvoiceWizardService.validateInvoiceDetails(details) : []),
+    [step, details],
+  );
+
+  const roundedProgress = useMemo(
+    () => Math.min(100, Math.round(document.progress ?? 0)),
+    [document.progress],
+  );
+
   const hashMismatch =
     hashVerified === false && document.status === 'pinned' && !!document.metadataSha256Hex;
 
@@ -190,7 +212,7 @@ export const InvoiceSubmissionWizard: React.FC = () => {
   };
 
   const handleDocumentUpload = async (file: { name: string; size: number }) => {
-    const content = demoDocumentBytes();
+    const content = DEMO_DOCUMENT_BYTES;
     // Demo bytes are PDF-shaped and the simulate button always pins a .pdf.
     const contentType = 'application/pdf';
     setLastSelection({ fileName: file.name, fileSizeBytes: file.size, content, contentType });
@@ -232,12 +254,9 @@ export const InvoiceSubmissionWizard: React.FC = () => {
 
   const handleNextStep = () => {
     if (step === 'details') {
-      const errors = InvoiceWizardService.validateInvoiceDetails(details);
-      if (errors.length > 0) {
-        setValidationErrors(errors);
+      if (validationErrors.length > 0) {
         return;
       }
-      setValidationErrors([]);
       setStep('upload');
     } else if (step === 'upload') {
       if (document.status !== 'pinned' || !document.ipfsCid) {
@@ -287,8 +306,6 @@ export const InvoiceSubmissionWizard: React.FC = () => {
       setIsSubmitting(false);
     }
   };
-
-  const roundedProgress = Math.min(100, Math.round(document.progress ?? 0));
 
   return (
     <KillSwitchGate flagName="fractionalization">
@@ -392,7 +409,7 @@ export const InvoiceSubmissionWizard: React.FC = () => {
             />
             <div>
               <button
-                onClick={() => void handleDocumentUpload({ name: 'invoice_receipt.pdf', size: demoDocumentBytes().byteLength })}
+                onClick={() => void handleDocumentUpload({ name: 'invoice_receipt.pdf', size: DEMO_DOCUMENT_BYTES.byteLength })}
                 disabled={document.status === 'uploading'}
                 className="bg-gray-100 hover:bg-gray-200 text-gray-800 font-medium px-4 py-2 rounded-lg text-sm disabled:opacity-50"
               >
