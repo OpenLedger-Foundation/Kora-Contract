@@ -16,6 +16,13 @@ import type {
 
 interface WalletContextValue extends WalletState {
   wallets: WalletOption[];
+  /**
+   * Resolves only when the adapter actually established a session
+   * ('connected', or 'network-mismatch' where the session exists but the
+   * wallet is on the wrong network). Rejects with the manager-reported
+   * failure reason for install-required, adapter, and validation failures
+   * so callers can distinguish success from failure (#1367).
+   */
   connect: (walletId: WalletId) => Promise<void>;
   disconnect: () => Promise<void>;
 }
@@ -57,7 +64,13 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
     ...state,
     wallets: walletManager.getWalletOptions(),
     connect: async (walletId) => {
-      await walletManager.connect(walletId);
+      // The manager reports adapter failures through state, never by
+      // rejecting. Inspect the returned state so a failed connection rejects
+      // here instead of resolving like a success (#1367).
+      const result = await walletManager.connect(walletId);
+      if (result.status !== 'connected' && result.status !== 'network-mismatch') {
+        throw new Error(result.error ?? `Wallet connection failed (${result.status}).`);
+      }
     },
     disconnect: () => walletManager.disconnect(),
   };

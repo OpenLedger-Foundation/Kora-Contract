@@ -95,7 +95,7 @@ export const WalletConnection: React.FC = () => {
             aria-busy={
               status === 'connecting' && wallet.id === walletId
             }
-            onClick={() => void connect(wallet.id)}
+            onClick={() => void connect(wallet.id).catch(() => undefined)}
           >
             {status === 'connecting' && wallet.id === walletId
               ? 'Connecting ' + wallet.label + '…'
