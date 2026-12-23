@@ -5,7 +5,7 @@
  * Each balance links to the on-chain token contract for verification.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { treasuryApi, TokenBalance } from '../services/treasuryApi';
 import { formatNumber, formatUSD } from '../utils/format';
 
@@ -13,30 +13,41 @@ export const TreasuryBalances: React.FC = () => {
   const [balances, setBalances] = useState<TokenBalance[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
 
-  useEffect(() => {
-    loadBalances();
-    // Refresh every 30 seconds
-    const interval = setInterval(loadBalances, 30000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const loadBalances = async () => {
+  /**
+   * Balance fetch (#1365): issued once per mount and on explicit refresh only.
+   * The callback identity is stable, so the mount effect below cannot re-run
+   * when the parent re-renders, and a stale closure of the fetch is never
+   * retained by an interval.
+   */
+  const loadBalances = useCallback(async () => {
     try {
       setError(null);
+      setLoading(true);
       const data = await treasuryApi.getBalances();
       setBalances(data);
+      setLastUpdatedAt(Date.now());
     } catch (err) {
       setError('Failed to load treasury balances');
       console.error(err);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const totalValueUsd = balances.reduce((sum, b) => {
-    return sum + (parseFloat(b.usdValue || '0'));
-  }, 0);
+  useEffect(() => {
+    void loadBalances();
+  }, [loadBalances]);
+
+  const handleRefresh = useCallback(() => {
+    void loadBalances();
+  }, [loadBalances]);
+
+  const totalValueUsd = useMemo(
+    () => balances.reduce((sum, b) => sum + parseFloat(b.usdValue || '0'), 0),
+    [balances],
+  );
 
   if (loading) {
     return (
@@ -66,8 +77,17 @@ export const TreasuryBalances: React.FC = () => {
     <div className="bg-white rounded-lg shadow-lg p-6">
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-2xl font-bold">Treasury Balances</h2>
-        <div className="text-sm text-gray-500">
-          Live • Updated {new Date().toLocaleTimeString()}
+        <div className="flex items-center gap-3">
+          <div className="text-sm text-gray-500">
+            Updated {lastUpdatedAt ? new Date(lastUpdatedAt).toLocaleTimeString() : '—'}
+          </div>
+          <button
+            onClick={handleRefresh}
+            disabled={loading}
+            className="bg-blue-600 text-white text-sm font-medium px-3 py-1 rounded-lg hover:bg-blue-700 disabled:opacity-50"
+          >
+            {loading ? 'Refreshing…' : 'Refresh'}
+          </button>
         </div>
       </div>
 
