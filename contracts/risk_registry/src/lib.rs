@@ -1504,6 +1504,12 @@ impl RiskRegistryContract {
         // Issues #904/#906: attestation submission needs reputation + unpaused protocol.
         Self::require_not_paused(&env)?;
         Self::require_min_reputation(&env, &verifier, MIN_REPUTATION_RISK_ACTIONS)?;
+        // Reject empty identifiers before touching storage (#1351). An empty
+        // debtor_hash would create a collision bucket shared by every caller
+        // that passes a zero-length key.
+        if debtor_hash.is_empty() {
+            return Err(RiskRegistryError::InvalidAmount);
+        }
         // Validate exact 32-byte SHA-256 length before score
         require_exact_length(&debtor_hash, 32)?;
         require_valid_risk_score(score)?;
