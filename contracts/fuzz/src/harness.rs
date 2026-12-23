@@ -20,7 +20,7 @@ use kora_risk_registry::{RiskRegistryContract, RiskRegistryContractClient};
 use kora_treasury::{TreasuryContract, TreasuryContractClient};
 
 pub mod dispute;
-pub mod pool;
+pub mod financing_pool;
 
 pub struct Protocol<'a> {
     pub env: Env,
