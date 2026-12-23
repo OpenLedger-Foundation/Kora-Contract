@@ -9,7 +9,9 @@ Soroban clients, hunting for panics, unchecked overflows, and unexpected
 
 | Path | What |
 | --- | --- |
-| `src/harness.rs` | Deploys and wires the full protocol into a fresh `Env` per input |
+| `src/harness.rs` | Re-exports the harness submodules (`harness/dispute.rs`, `harness/financing_pool.rs`) |
+| `src/harness/financing_pool.rs` | Deploys and wires the financing-pool protocol into a fresh `Env` per input |
+| `src/harness/dispute.rs` | Deploys and wires the dispute-resolution protocol into a fresh `Env` per input |
 | `src/gen.rs` | Turns raw fuzz bytes into Soroban values, skewed toward boundaries |
 | `src/targets/<contract>.rs` | `run(&[u8])` per contract: decode an op sequence, apply via `try_*` |
 | `tests/smoke.rs` | Deterministic stable-Rust harness (the CI check) |
