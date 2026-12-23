@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { RiskBreakdown } from '../../types/risk';
 import { riskService } from '../../services/riskService';
 
@@ -13,8 +13,11 @@ export const RiskScoreVisualization: React.FC<RiskScoreVisualizationProps> = ({
   invoiceId = 'INV-2026-101',
   isUnderReview = false,
 }) => {
-  const [breakdown] = useState<RiskBreakdown>(
-    initialBreakdown || riskService.getRiskBreakdown(invoiceId, { isUnderReview })
+  // Memoized so the lookup only reruns when invoiceId or isUnderReview change,
+  // not on every parent re-render.
+  const breakdown = useMemo<RiskBreakdown>(
+    () => initialBreakdown ?? riskService.getRiskBreakdown(invoiceId, { isUnderReview }),
+    [initialBreakdown, invoiceId, isUnderReview]
   );
   const [expanded, setExpanded] = useState<boolean>(false);
 

@@ -1328,6 +1328,30 @@ impl InvoiceNftContract {
         ids.slice(start..end)
     }
 
+    /// Returns the IDs of all invoices that currently have the given status.
+    ///
+    /// Scans `InvoiceHot` entries directly and collects matching IDs without
+    /// cloning any full invoice struct, keeping allocation proportional to the
+    /// number of matches rather than the total invoice count.
+    pub fn get_invoices_by_status(env: Env, status: InvoiceStatus) -> Vec<u64> {
+        let next_id: u64 = env.storage().instance().get(&DataKey::NextId).unwrap_or(1);
+        let mut result: Vec<u64> = Vec::new(&env);
+        let mut id: u64 = 1;
+        while id < next_id {
+            if let Some(hot) = env
+                .storage()
+                .persistent()
+                .get::<DataKey, InvoiceHot>(&DataKey::InvoiceHot(id))
+            {
+                if hot.status == status {
+                    result.push_back(id);
+                }
+            }
+            id += 1;
+        }
+        result
+    }
+
     // ── Metadata hash ────────────────────────────────────────────────────���────
 
     pub fn commit_metadata_hash(
