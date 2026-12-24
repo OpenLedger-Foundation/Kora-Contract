@@ -191,6 +191,11 @@ cargo kani --package kora-invoice-nft --harness verify_only_valid_transitions_fo
 The same properties are mirrored as ordinary unit tests, so `make test` covers them without
 Kani installed.
 
+> **Note:** `make test` runs the workspace tests and then explicitly runs
+> `cargo test --manifest-path` for every crate under `contracts/*/Cargo.toml`.
+> Contract crates that are not workspace members are therefore still compiled
+> and tested, and a failure in any of them makes the target exit non-zero.
+
 ### Pre-commit Hooks
 
 A pre-commit configuration is checked in at [`.pre-commit-config.yaml`](.pre-commit-config.yaml). It mirrors the verification commands above — `cargo fmt`, `cargo clippy`, and a fast unit-test subset — so formatting, linting, and unit tests are enforced before a commit is created.
