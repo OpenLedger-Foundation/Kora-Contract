@@ -76,6 +76,41 @@ export const InvoiceSubmissionWizard: React.FC = () => {
   const [webCryptoSupported, setWebCryptoSupported] = useState(true);
 
   const [validationErrors, setValidationErrors] = useState<InvoiceValidationError[]>([]);
+
+  /**
+   * Maps a validation error to the id of the form field it belongs to so the
+   * input can reference the rendered error message via aria-describedby (#1311).
+   */
+  const fieldIdForError = (err: InvoiceValidationError): string | null => {
+    const field = (err as InvoiceValidationError & { field?: string }).field;
+    switch (field) {
+      case 'debtorName':
+        return 'invoice-debtor-name';
+      case 'debtorHash':
+        return 'invoice-debtor-hash';
+      case 'amount':
+        return 'invoice-amount';
+      case 'dueDateTimestamp':
+        return 'invoice-due-date';
+      case 'description':
+        return 'invoice-description';
+      default:
+        return null;
+    }
+  };
+
+  const errorIdForField = (fieldId: string): string | null => {
+    const match = validationErrors.find((err) => fieldIdForError(err) === fieldId);
+    return match ? `${fieldId}-error` : null;
+  };
+
+  const fieldErrorProps = (fieldId: string) => {
+    const errorId = errorIdForField(fieldId);
+    return {
+      'aria-invalid': errorId ? ('true' as const) : undefined,
+      'aria-describedby': errorId ?? undefined,
+    };
+  };
   const [mintResult, setMintResult] = useState<MintResult | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -333,42 +368,68 @@ export const InvoiceSubmissionWizard: React.FC = () => {
       {step === 'details' && (
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Debtor Name</label>
+            <label
+              htmlFor="invoice-debtor-name"
+              className="block text-sm font-medium text-gray-700 mb-1"
+            >
+              Debtor Name
+            </label>
             <input
+              id="invoice-debtor-name"
               type="text"
               className="w-full border rounded-lg p-2 text-sm"
               value={details.debtorName}
               onChange={(e) => setDetails({ ...details, debtorName: e.target.value })}
               placeholder="e.g. AcroCorp Supplies"
+              {...fieldErrorProps('invoice-debtor-name')}
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Debtor Hash / Identifier</label>
+            <label
+              htmlFor="invoice-debtor-hash"
+              className="block text-sm font-medium text-gray-700 mb-1"
+            >
+              Debtor Hash / Identifier
+            </label>
             <input
+              id="invoice-debtor-hash"
               type="text"
               className="w-full border rounded-lg p-2 text-sm font-mono"
               value={details.debtorHash}
               onChange={(e) => setDetails({ ...details, debtorHash: e.target.value })}
               placeholder="0x89aef78c90b..."
+              {...fieldErrorProps('invoice-debtor-hash')}
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Invoice Amount (Stroops / Base Units)</label>
+            <label
+              htmlFor="invoice-amount"
+              className="block text-sm font-medium text-gray-700 mb-1"
+            >
+              Invoice Amount (Stroops / Base Units)
+            </label>
             <input
+              id="invoice-amount"
               type="number"
               className="w-full border rounded-lg p-2 text-sm"
               value={details.amount.toString()}
               onChange={(e) => setDetails({ ...details, amount: BigInt(e.target.value || 0) })}
+              {...fieldErrorProps('invoice-amount')}
             />
           </div>
 
           {validationErrors.length > 0 && (
             <div className="bg-red-50 text-red-700 p-3 rounded-lg text-xs space-y-1">
-              {validationErrors.map((err, i) => (
-                <p key={i}>• {err.message}</p>
-              ))}
+              {validationErrors.map((err, i) => {
+                const fieldId = fieldIdForError(err);
+                return (
+                  <p key={i} id={fieldId ? `${fieldId}-error` : undefined}>
+                    • {err.message}
+                  </p>
+                );
+              })}
             </div>
           )}
 
@@ -390,12 +451,21 @@ export const InvoiceSubmissionWizard: React.FC = () => {
           </p>
 
           <div className="border-2 border-dashed border-gray-300 p-6 text-center rounded-lg space-y-3">
+            <label htmlFor="invoice-document-upload" className="sr-only">
+              Supporting document
+            </label>
             <input
+              id="invoice-document-upload"
               type="file"
               accept={ACCEPTED_DOCUMENT_TYPES}
               disabled={document.status === 'uploading'}
               onChange={(e) => void handleRealFileSelected(e.target.files)}
               className="text-sm"
+              aria-label="Supporting document"
+              aria-describedby={
+                document.status === 'error' ? 'invoice-document-upload-error' : undefined
+              }
+              aria-invalid={document.status === 'error' ? 'true' : undefined}
             />
             <div>
               <button
@@ -439,7 +509,7 @@ export const InvoiceSubmissionWizard: React.FC = () => {
           )}
           {document.status === 'error' && (
             <div className="bg-red-50 border border-red-200 text-red-700 p-3 rounded-lg text-xs space-y-2">
-              <p>Upload Error: {document.errorMessage}</p>
+              <p id="invoice-document-upload-error">Upload Error: {document.errorMessage}</p>
               {lastSelection && (
                 <button
                   onClick={() => void handleRetryPinning()}
