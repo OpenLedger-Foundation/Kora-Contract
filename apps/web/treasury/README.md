@@ -42,6 +42,15 @@ Analytics Service Backend
    On-Chain Contracts
 ```
 
+## Shared Code Ownership
+
+This app has its own package manifest (`apps/web/treasury/package.json`), but it consumes code owned by the parent `apps/web` package:
+
+- **Shared types**: `../src/types` (`apps/web/src/types/`)
+- **Shared services**: `../src/services` (`apps/web/src/services/`)
+
+Both directories are owned by the parent `apps/web` package, not by this treasury app. Make changes to those shared modules in `apps/web/src` rather than here, so the web app and the treasury app stay in sync.
+
 ## Technology Stack
 
 - **Framework**: React 18 with TypeScript

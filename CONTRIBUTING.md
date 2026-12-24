@@ -55,12 +55,13 @@ For anything that changes protocol behavior or storage layout, open a discussion
 ## Development Setup
 ### Dev Container (Recommended)
 
-This project includes a pre-configured development container with all required dependencies (Rust, Soroban CLI, Node.js).
+This project includes a pre-configured development container with all required dependencies (Rust, Soroban CLI, Node.js). It does **not** include the `pre-commit` framework, so install it yourself (see step 5 below) if you want the hooks from `.pre-commit-config.yaml` to run on commit.
 
 1. Install [Docker](https://docs.docker.com/get-docker/) and [VS Code](https://code.visualstudio.com/) with the [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers).
 2. Open the repository in VS Code and click "Reopen in Container" when prompted.
 3. Wait for the post-create script to install `wasm32-unknown-unknown` and `stellar-cli`.
 4. Verify setup: `make build && make test`
+5. Install the git hooks (optional, but recommended): `pip install pre-commit && pre-commit install`
 
 
 ```bash
@@ -80,6 +81,10 @@ make test
 
 # 5. Lint
 make lint
+
+# 6. Install pre-commit hooks (optional, but recommended)
+pip install pre-commit
+pre-commit install
 ```
 
 All of these must pass before opening a PR.
@@ -200,14 +205,14 @@ Kani installed.
 
 A pre-commit configuration is checked in at [`.pre-commit-config.yaml`](.pre-commit-config.yaml). It mirrors the verification commands above — `cargo fmt`, `cargo clippy`, and a fast unit-test subset — so formatting, linting, and unit tests are enforced before a commit is created.
 
-Enable it locally with the [pre-commit](https://pre-commit.com/) framework:
+The dev container does not ship with `pre-commit`, so install it once per machine (or per container) and enable the hooks in your clone:
 
 ```bash
 pip install pre-commit
 pre-commit install
 ```
 
-The hooks are declared as `repo: local` hooks, so they invoke the same `cargo` commands used by CI and require no extra toolchain downloads. They can also be run on demand against the whole tree:
+This registers the `cargo-fmt`, `cargo-clippy`, and `cargo-test-unit` hooks declared in `.pre-commit-config.yaml`. The hooks are declared as `repo: local` hooks, so they invoke the same `cargo` commands used by CI and require no extra toolchain downloads. They can also be run on demand against the whole tree:
 
 ```bash
 pre-commit run --all-files
@@ -370,7 +375,7 @@ Tests must pass with `cargo clippy -- -D warnings` clean.
 
 **Do not open a public GitHub issue for security vulnerabilities.**
 
-Report security issues privately to: **security@kora.finance** (or the maintainer contact listed in the repository).
+Report security issues privately through GitHub's [Private Vulnerability Reporting](https://github.com/OpenLedger-Foundation/Kora-Contract/security/advisories/new) form (GitHub Security Advisory). Do not use the email addresses previously listed here — they are no longer monitored.
 
 A log of past internal audit findings and their resolutions is maintained in [AUDIT_LOG.md](AUDIT_LOG.md).
 
