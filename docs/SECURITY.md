@@ -4,7 +4,7 @@
 
 Please do **not** open public issues for security reports. Use one of the private channels below:
 
-- **GitHub Private Vulnerability Reporting (preferred):** https://github.com/Kora-Finance/kora-protocol/security/advisories/new
+- **GitHub Private Vulnerability Reporting (preferred):** https://github.com/OpenLedger-Foundation/Kora-Contract/security/advisories/new
 - **Security email:** security@kora.finance (verified working contact — see the repository's `SECURITY` policy for the current address if this changes)
 
 If a channel is unreachable, please open a minimal, detail-free issue asking the maintainers to confirm a working security contact, and wait for a reply before sharing any report details.

@@ -55,12 +55,13 @@ For anything that changes protocol behavior or storage layout, open a discussion
 ## Development Setup
 ### Dev Container (Recommended)
 
-This project includes a pre-configured development container with all required dependencies (Rust, Soroban CLI, Node.js).
+This project includes a pre-configured development container with all required dependencies (Rust, Soroban CLI, Node.js). It does **not** include the `pre-commit` framework, so install it yourself (see step 5 below) if you want the hooks from `.pre-commit-config.yaml` to run on commit.
 
 1. Install [Docker](https://docs.docker.com/get-docker/) and [VS Code](https://code.visualstudio.com/) with the [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers).
 2. Open the repository in VS Code and click "Reopen in Container" when prompted.
 3. Wait for the post-create script to install `wasm32-unknown-unknown` and `stellar-cli`.
 4. Verify setup: `make build && make test`
+5. Install the git hooks (optional, but recommended): `pip install pre-commit && pre-commit install`
 
 
 ```bash
@@ -80,6 +81,10 @@ make test
 
 # 5. Lint
 make lint
+
+# 6. Install pre-commit hooks (optional, but recommended)
+pip install pre-commit
+pre-commit install
 ```
 
 All of these must pass before opening a PR.
@@ -142,24 +147,72 @@ make fmt
 # 2. Lint with clippy (treats warnings as errors)
 make lint
 
-# 3. Run all unit and integration tests
-cargo test --all
+# 3. Type-check the workspace
+make check
+
+# 4. Build the contracts
+make build
+
+# 5. Run all unit and integration tests
+make test
 ```
 
-All three must pass with no errors or warnings before opening a PR.
+All of these must pass with no errors or warnings before opening a PR. Two additional
+targets are available when you need them:
+
+- `make test-verbose` — same tests as `make test`, with stdout output shown.
+- `make check-access-matrix` — verifies the access-control matrix for auth-guarded entry points.
+
+### Optional Tooling: Fuzz Harness and Kani Proofs
+
+These checks are **optional** and require extra tooling beyond the base setup; they are not
+part of the required verification suite above.
+
+**Fuzz harness (`contracts/fuzz/`)** — a stable-Rust smoke harness that CI runs, plus a deeper
+nightly mode:
+
+```bash
+# Stable Rust smoke harness (override iteration count with FUZZ_ITERS)
+make fuzz
+
+# Deep fuzzing with nightly Rust + cargo-fuzz
+make fuzz-deep FUZZ_TARGET=<contract> FUZZ_RUNS=<n>
+```
+
+See [`contracts/fuzz/README.md`](contracts/fuzz/README.md) for targets, tooling requirements,
+and how to add a new fuzz target.
+
+**Kani proofs (`contracts/invoice_nft/kani/`)** — formal verification of invoice state
+transitions:
+
+```bash
+cargo install --locked kani-verifier
+cargo kani --package kora-invoice-nft
+
+# Or run a single harness
+cargo kani --package kora-invoice-nft --harness verify_only_valid_transitions_forward
+```
+
+The same properties are mirrored as ordinary unit tests, so `make test` covers them without
+Kani installed.
+
+> **Note:** `make test` runs the workspace tests and then explicitly runs
+> `cargo test --manifest-path` for every crate under `contracts/*/Cargo.toml`.
+> Contract crates that are not workspace members are therefore still compiled
+> and tested, and a failure in any of them makes the target exit non-zero.
 
 ### Pre-commit Hooks
 
 A pre-commit configuration is checked in at [`.pre-commit-config.yaml`](.pre-commit-config.yaml). It mirrors the verification commands above — `cargo fmt`, `cargo clippy`, and a fast unit-test subset — so formatting, linting, and unit tests are enforced before a commit is created.
 
-Enable it locally with the [pre-commit](https://pre-commit.com/) framework:
+The dev container does not ship with `pre-commit`, so install it once per machine (or per container) and enable the hooks in your clone:
 
 ```bash
 pip install pre-commit
 pre-commit install
 ```
 
-The hooks are declared as `repo: local` hooks, so they invoke the same `cargo` commands used by CI and require no extra toolchain downloads. They can also be run on demand against the whole tree:
+This registers the `cargo-fmt`, `cargo-clippy`, and `cargo-test-unit` hooks declared in `.pre-commit-config.yaml`. The hooks are declared as `repo: local` hooks, so they invoke the same `cargo` commands used by CI and require no extra toolchain downloads. They can also be run on demand against the whole tree:
 
 ```bash
 pre-commit run --all-files
@@ -206,7 +259,7 @@ If you discover a bug or security issue and fix it:
 
 Every PR must:
 
-- **Pass all checks** — `make fmt`, `make lint`, and `cargo test --all` with zero failures
+- **Pass all checks** — `make fmt`, `make lint`, `make build`, and `make test` with zero failures
 - **Include tests** — new features need unit and integration tests; bug fixes need regression tests
 - **Be clear and focused** — address one issue or feature per PR
 - **Have a complete template** — fill in the PR template completely (Summary, Changes, Testing, Security Considerations, Breaking Changes)
@@ -322,7 +375,7 @@ Tests must pass with `cargo clippy -- -D warnings` clean.
 
 **Do not open a public GitHub issue for security vulnerabilities.**
 
-Report security issues privately to: **security@kora.finance** (or the maintainer contact listed in the repository).
+Report security issues privately through GitHub's [Private Vulnerability Reporting](https://github.com/OpenLedger-Foundation/Kora-Contract/security/advisories/new) form (GitHub Security Advisory). Do not use the email addresses previously listed here — they are no longer monitored.
 
 A log of past internal audit findings and their resolutions is maintained in [AUDIT_LOG.md](AUDIT_LOG.md).
 

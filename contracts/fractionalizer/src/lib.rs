@@ -247,6 +247,12 @@ impl FractionalizerContract {
         // using the share snapshot taken at wrap time (the pool holds a single
         // position per holder, so re-reading after several wraps collide).
         // payout = repaid_amount * share_bps / 10_000
+        //
+        // The division truncates; the sub-stroop remainder stays with the pool
+        // (it is never transferred into this contract), so the recorded payout
+        // is exactly what this wrap can distribute. `redeem` then pays out the
+        // full recorded payout, with any per-share division dust going to the
+        // last redeemer.
         let payout = pool
             .repaid_amount
             .checked_mul(wrap.share_bps as i128)
@@ -309,20 +315,21 @@ impl FractionalizerContract {
         // redeem shrinks both sides proportionally, so later redeemers get
         // the same per-share value as earlier ones (no dilution).
         // holder_payout = holder_shares * remaining_payout / outstanding_shares
-        let base_payout = (wrap.total_payout as u128)
-            .checked_mul(holder_shares as u128)
-            .and_then(|v| v.checked_div(wrap.outstanding_shares as u128))
-            .ok_or(FractionalizerError::ArithmeticOverflow)? as i128;
-
-        // Dust: integer division can leave up to a stroop unassigned; the last
-        // redeemer (whose shares equal all outstanding shares) takes the exact
-        // remainder so nothing is stranded.
+        //
+        // Integer division truncates, so a non-last redeemer may receive less
+        // than its exact entitlement. That remainder is never dropped: it stays
+        // in `wrap.total_payout` and is paid out to the final redeemer below,
+        // so the sum of all payouts equals the settled payout exactly.
         let is_last = wrap.outstanding_shares == holder_shares;
         let payout = if is_last {
-            // Last redeemer gets whatever is left (handles dust)
+            // Last redeemer takes the entire remaining payout, including any
+            // dust accumulated from earlier truncated divisions.
             wrap.total_payout
         } else {
-            base_payout
+            (wrap.total_payout as u128)
+                .checked_mul(holder_shares as u128)
+                .and_then(|v| v.checked_div(wrap.outstanding_shares as u128))
+                .ok_or(FractionalizerError::ArithmeticOverflow)? as i128
         };
 
         // Mark claimed and burn shares
@@ -954,6 +961,59 @@ mod tests {
         assert_eq!(p2, 3);
         // last gets remainder: 10 - 3 - 3 = 4
         assert_eq!(p3, 4);
+    }
+
+    #[test]
+    fn test_redeem_non_divisible_settle_leaves_no_dust() {
+        let s = setup();
+        // 7 shares, settled payout = 1_000_000_001 (not divisible by 7)
+        seed_pool_and_position(&s, 7, 10_000_000_000);
+        s.client.wrap(&s.investor, &7u64, &7u64);
+
+        let holders: [Address; 6] = [
+            Address::generate(&s.env),
+            Address::generate(&s.env),
+            Address::generate(&s.env),
+            Address::generate(&s.env),
+            Address::generate(&s.env),
+            Address::generate(&s.env),
+        ];
+        for h in holders.iter() {
+            s.client
+                .transfer_shares(&s.investor, &s.investor, &7u64, h, &1u64);
+        }
+
+        // Close the pool with a repaid amount that is not evenly divisible by
+        // the share count, then settle through the real `settle` path.
+        let repaid: i128 = 1_000_000_001;
+        close_pool(&s, 7, repaid);
+        s.client.settle(&7u64, &s.investor);
+
+        let wrap = s.client.get_wrap(&7u64, &s.investor);
+        let invoice_payout = wrap.total_payout;
+        assert!(invoice_payout > 0);
+
+        // Fund the fractionalizer with exactly the settled payout.
+        soroban_sdk::token::StellarAssetClient::new(&s.env, &s.token)
+            .mint(&s.frac_id, &invoice_payout);
+
+        let token_client = soroban_sdk::token::Client::new(&s.env, &s.token);
+
+        // Every holder redeems; the original investor is the last redeemer.
+        let mut total_paid: i128 = 0;
+        for h in holders.iter() {
+            total_paid += s.client.redeem(h, &7u64, &s.investor);
+        }
+        total_paid += s.client.redeem(&s.investor, &7u64, &s.investor);
+
+        // Sum of all payouts equals the invoice payout exactly.
+        assert_eq!(total_paid, invoice_payout);
+        // No dust is stranded in the contract.
+        assert_eq!(token_client.balance(&s.frac_id), 0);
+        // The wrap record is fully drained.
+        let wrap_after = s.client.get_wrap(&7u64, &s.investor);
+        assert_eq!(wrap_after.total_payout, 0);
+        assert_eq!(wrap_after.outstanding_shares, 0);
     }
 
     #[test]

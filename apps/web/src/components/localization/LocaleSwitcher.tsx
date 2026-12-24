@@ -7,21 +7,31 @@ export const LocaleSwitcher: React.FC = () => {
 
   return (
     <div className="locale-switcher relative inline-block text-left">
-      <select
-        value={locale}
-        onChange={(e) => setLocale(e.target.value as SupportedLocale)}
-        className="px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      <div
+        role="group"
         aria-label="Select Language Locale"
+        className="inline-flex flex-wrap gap-1"
       >
         {(Object.keys(SUPPORTED_LOCALES) as SupportedLocale[]).map((locKey) => {
           const loc = SUPPORTED_LOCALES[locKey];
+          const isSelected = loc.code === locale;
           return (
-            <option key={loc.code} value={loc.code}>
+            <button
+              key={loc.code}
+              type="button"
+              onClick={() => setLocale(loc.code)}
+              aria-pressed={isSelected ? 'true' : 'false'}
+              className={`px-2.5 py-1.5 rounded-lg border text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                isSelected
+                  ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
+                  : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+              }`}
+            >
               {loc.flag} {loc.nativeName} ({loc.code.toUpperCase()})
-            </option>
+            </button>
           );
         })}
-      </select>
+      </div>
     </div>
   );
 };

@@ -443,6 +443,36 @@ impl TreasuryContract {
         env.storage().persistent().get(&DataKey::Marketplace)
     }
 
+    /// Deposit `amount` of `token` into the treasury, crediting the recorded
+    /// balance. Negative amounts are rejected with `TreasuryError::InvalidAmount`
+    /// and leave the recorded balance unchanged.
+    ///
+    /// **Parameters:**
+    /// - `token` — The token address being deposited.
+    /// - `amount` — The deposit amount (must be ≥ 0).
+    ///
+    /// **Errors:**
+    /// - `TreasuryError::InvalidAmount` — `amount` is negative.
+    /// - `TreasuryError::ArithmeticOverflow` — Running total would overflow.
+    pub fn deposit(env: Env, token: Address, amount: i128) -> Result<(), TreasuryError> {
+        if amount < 0 {
+            return Err(TreasuryError::InvalidAmount);
+        }
+        let current: i128 = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Collected(token.clone()))
+            .unwrap_or(0);
+        let new_total = current
+            .checked_add(amount)
+            .ok_or(TreasuryError::ArithmeticOverflow)?;
+        env.storage()
+            .persistent()
+            .set(&DataKey::Collected(token.clone()), &new_total);
+        Self::bump_persistent(&env, &DataKey::Collected(token));
+        Ok(())
+    }
+
     /// Record an incoming fee for a given token. Called by the marketplace after
     /// transferring the fee amount to this contract. Updates the informational
     /// accounting ledger and earmarks a reserve portion per the effective reserve
@@ -2970,5 +3000,26 @@ mod tests {
         let token = Address::generate(&env);
         let recipient = Address::generate(&env);
         assert!(client.try_withdraw(&admin, &token, &recipient, &0i128).is_err());
+    }
+
+    // ── deposit ───────────────────────────────────────────────────────────────
+
+    #[test]
+    fn test_deposit_negative_amount_rejected_and_balance_unchanged() {
+        let (env, admin, client) = setup();
+        let treasury = client.address.clone();
+        let token = deploy_token(&env, &admin, &treasury, 1_000);
+        client.whitelist_token(&admin, &token);
+
+        client.deposit(&token, &500i128);
+        let balance_before = client.get_balance(&token);
+        let collected_before = client.get_collected(&token);
+        assert_eq!(balance_before, 1_500);
+        assert_eq!(collected_before, 500);
+
+        let err = client.try_deposit(&token, &-250i128).unwrap_err().unwrap();
+        assert_eq!(err, TreasuryError::InvalidAmount);
+        assert_eq!(client.get_balance(&token), balance_before);
+        assert_eq!(client.get_collected(&token), collected_before);
     }
 }

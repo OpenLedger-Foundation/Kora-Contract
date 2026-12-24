@@ -19,9 +19,9 @@ jobs = 4
 
 # Skip patterns: files/patterns to exclude from mutation testing
 skip = [
-    # Documentation tests are not mutation-tested
+    # Markdown docs contain no Rust code to mutate
     "**/*.md",
-    # Test helper modules may have limited coverage
+    # Shared test helpers are exercised by every test, so mutants there are noise
     "**/tests/common/*.rs",
 ]
 
@@ -49,13 +49,13 @@ mutation_limit = 0
 baseline_mutation_kill_rate = 95
 
 [mutants.exclude-patterns]
-# Exclude auto-generated code from mutation testing
+# Auto-generated code is not hand-written and cannot be meaningfully mutated
 generated = ["**/generated/*.rs"]
 
-# Exclude test fixtures (assumed unrealistic to mutate)
+# Test fixtures are static data, not production logic
 fixtures = ["**/tests/fixtures/**"]
 
-# Exclude build outputs
+# Build outputs are regenerated artifacts, not source
 build = ["target/**"]
 
 [mutants.focus]

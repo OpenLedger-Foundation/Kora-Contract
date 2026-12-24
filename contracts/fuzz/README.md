@@ -7,14 +7,21 @@ Soroban clients, hunting for panics, unchecked overflows, and unexpected
 
 ## Layout
 
+Two crates live under `contracts/fuzz/`:
+
+- `contracts/fuzz/Cargo.toml` — the `kora-fuzz` library crate (stable Rust).
+- `contracts/fuzz/fuzz/Cargo.toml` — the `cargo-fuzz` crate (nightly), whose
+  targets call the library's `run` functions.
+
 | Path | What |
 | --- | --- |
-| `src/harness.rs` | Deploys and wires the full protocol into a fresh `Env` per input |
-| `src/gen.rs` | Turns raw fuzz bytes into Soroban values, skewed toward boundaries |
-| `src/targets/<contract>.rs` | `run(&[u8])` per contract: decode an op sequence, apply via `try_*` |
-| `tests/smoke.rs` | Deterministic stable-Rust harness (the CI check) |
-| `fuzz/` | `cargo-fuzz` / libFuzzer targets (nightly), calling the same `run` fns |
-| `corpus/<contract>/` | Seed inputs (fixture-derived constants + edge byte patterns) |
+| `contracts/fuzz/src/harness.rs` | Deploys and wires the full protocol into a fresh `Env` per input |
+| `contracts/fuzz/src/gen.rs` | Turns raw fuzz bytes into Soroban values, skewed toward boundaries |
+| `contracts/fuzz/src/targets/<contract>.rs` | `run(&[u8])` per contract: decode an op sequence, apply via `try_*` |
+| `contracts/fuzz/src/targets/mod.rs` | Lists the current targets |
+| `contracts/fuzz/tests/smoke.rs` | Deterministic stable-Rust harness (the CI check) |
+| `contracts/fuzz/fuzz/fuzz_targets/*.rs` | `cargo-fuzz` / libFuzzer targets (nightly), calling the same `run` fns |
+| `contracts/fuzz/corpus/<target>/` | Seed inputs (fixture-derived constants + edge byte patterns) |
 
 ## Running
 
@@ -36,14 +43,20 @@ rustup toolchain install nightly
 cargo install cargo-fuzz
 
 make fuzz-deep FUZZ_TARGET=marketplace FUZZ_RUNS=5000000
-# or directly:
+# or directly, from the repo root:
+cargo +nightly fuzz run --manifest-path contracts/fuzz/fuzz/Cargo.toml fuzz_marketplace
+# or from the fuzz crate directory:
 cd contracts/fuzz/fuzz && cargo +nightly fuzz run fuzz_marketplace
 ```
 
-Targets: `fuzz_access_control`, `fuzz_invoice_nft`, `fuzz_marketplace`,
-`fuzz_financing_pool`, `fuzz_treasury`, `fuzz_risk_registry`,
-`fuzz_price_oracle`, `fuzz_marketplace_fee`, `fuzz_dispute_resolution`,
-`fuzz_secondary_market_settlement`.
+Targets (defined in `contracts/fuzz/fuzz/Cargo.toml`, one file per target in
+`contracts/fuzz/fuzz/fuzz_targets/`): `fuzz_access_control`,
+`fuzz_dispute_resolution`, `fuzz_financing_pool`, `fuzz_invoice_nft`,
+`fuzz_marketplace`, `fuzz_marketplace_fee`, `fuzz_price_oracle`,
+`fuzz_risk_registry`, `fuzz_secondary_market_settlement`, `fuzz_treasury`.
+
+Seeds live in `contracts/fuzz/corpus/<target>/` (e.g.
+`contracts/fuzz/corpus/dispute_resolution`).
 
 ### Dispute state transitions (#919)
 
@@ -62,11 +75,18 @@ operations run per input. See [coverage and seed details](../../docs/dispute-fuz
 
 The default test suite replays the dispute corpus and 32 deterministic random
 walks; the ignored smoke entry runs `FUZZ_ITERS` iterations. For deep fuzzing,
-pass the same seed directory explicitly:
+pass the seed directory explicitly:
 
 ```sh
 cd contracts/fuzz/fuzz
 cargo +nightly fuzz run fuzz_dispute_resolution ../corpus/dispute_resolution
+```
+
+From the repo root, the equivalent is:
+
+```sh
+cargo +nightly fuzz run --manifest-path contracts/fuzz/fuzz/Cargo.toml \
+  fuzz_dispute_resolution contracts/fuzz/corpus/dispute_resolution
 ```
 
 ## When a finding is reported
@@ -76,8 +96,9 @@ returned `Err`, never a panic (host trap, `unwrap` on absent state, arithmetic
 overflow under debug assertions).
 
 1. The smoke harness prints the reproducing input as hex and a `cargo fuzz run`
-   line. libFuzzer writes the input to `fuzz/artifacts/`.
-2. Save the input under `corpus/<contract>/` so it becomes a regression seed.
+   line. libFuzzer writes the input to `contracts/fuzz/fuzz/artifacts/`.
+2. Save the input under `contracts/fuzz/corpus/<target>/` so it becomes a
+   regression seed.
 3. File an issue with the contract, the decoded op sequence (`RUST_LOG` / add a
    `dbg!` in the target), and the hex input.
 4. Fix the contract, confirm `make fuzz` is clean, keep the seed.

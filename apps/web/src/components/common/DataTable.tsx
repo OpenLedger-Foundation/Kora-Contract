@@ -53,14 +53,20 @@ export function DataTable<T extends Record<string, any>>({
     );
   }, [data, columns, globalFilter]);
 
+  // Resolve the active sort column once per sort/column change so the sort
+  // derivation below is not invalidated by unrelated re-renders.
+  const sortColumn = useMemo(
+    () => (sortState.columnId ? columns.find((c) => c.id === sortState.columnId) : undefined),
+    [columns, sortState.columnId]
+  );
+
   const sortedData = useMemo(() => {
     if (!sortState.columnId || !sortState.direction) return filteredData;
-    const col = columns.find((c) => c.id === sortState.columnId);
-    if (!col) return filteredData;
+    if (!sortColumn) return filteredData;
 
     return [...filteredData].sort((a, b) => {
-      const valA = col.accessor(a);
-      const valB = col.accessor(b);
+      const valA = sortColumn.accessor(a);
+      const valB = sortColumn.accessor(b);
 
       if (valA === valB) return 0;
       if (valA === null || valA === undefined) return 1;
@@ -69,7 +75,7 @@ export function DataTable<T extends Record<string, any>>({
       const comparison = valA < valB ? -1 : 1;
       return sortState.direction === 'asc' ? comparison : -comparison;
     });
-  }, [filteredData, columns, sortState]);
+  }, [filteredData, sortColumn, sortState.columnId, sortState.direction]);
 
   // Virtualization window calculations
   const totalRows = sortedData.length;
