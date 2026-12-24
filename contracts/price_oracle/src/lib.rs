@@ -1040,6 +1040,22 @@ mod tests {
     }
 
     #[test]
+    fn test_zero_price_update_rejected_and_previous_price_kept() {
+        // #1317: a zero update must fail with InvalidAmount and must not
+        // overwrite the last valid price.
+        let (env, _admin, feeder, client) = setup();
+        let base = Symbol::new(&env, "EURC");
+        let quote = Symbol::new(&env, "USDC");
+        client.set_price(&feeder, &base, &quote, &11_000_000i128);
+
+        let result = client.try_set_price(&feeder, &base, &quote, &0i128);
+        assert!(result.is_err(), "zero price update must be rejected");
+
+        let data = client.get_price(&base, &quote);
+        assert_eq!(data.price, 11_000_000i128, "previous price must be preserved");
+    }
+
+    #[test]
     fn test_convert_same_currency() {
         let (env, _admin, _feeder, client) = setup();
         let sym = Symbol::new(&env, "USDC");
