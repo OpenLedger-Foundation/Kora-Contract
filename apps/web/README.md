@@ -7,24 +7,24 @@ Responsive mobile-first user interface and front-end integration layer for Kora 
 ### 1. Mobile-First Responsive Layout (`#781`)
 - **Core Flows**: Mobile-first components built for invoice submission, marketplace browsing, fractional funding, and SME repayment.
 - **Viewport Matrix**: Fully responsive from narrow mobile devices (320px width) up through desktop viewports.
-- **Components**: `Header`, `Navigation`, `MobileDrawer`, `Layout`, `InvoiceSubmissionFlow`, `MarketplaceBrowsingFlow`, `FundingFlow`, `RepaymentFlow`.
+- **Components**: `Header`, `Navigation`, `MobileDrawer`, `Layout`, `InvoiceSubmissionFlow`, `MarketplaceBrowsingFlow`, `FundingFlow`, `RepaymentFlow` (see `src/components/` and `src/components/flows/`).
 
 ### 2. In-App Notification Center (`#782`)
 - **Features**: Bell icon with unread badge counter, slide-over notification panel, category filtering (Funding Milestones, Due Date Warnings, System Alerts, Governance), mark as read / mark all as read, and user preferences management.
-- **Components**: `NotificationCenter`, `NotificationPanel`, `NotificationContext`, `notificationService`.
+- **Components**: `NotificationCenter`, `NotificationPanel`, `NotificationContext`, `notificationService` (see `src/components/notifications/`, `src/context/`, and `src/services/`).
 
 ### 3. Currency & Locale Switcher (`#784`)
 - **African Market Support**: Local currency converter supporting USD (USDC), NGN (Naira), KES (Shilling), ZAR (Rand), GHS (Cedi).
 - **Canonical Display**: Always presents canonical on-chain settlement amounts (USDC) alongside converted local amounts.
 - **Stale Data Indicator**: Automatically flags FX rates older than 1 hour as stale.
 - **i18n Support**: Locale context with English (`en`), Swahili (`sw`), French (`fr`), Yoruba (`yo`), and Hausa (`ha`).
-- **Components**: `CurrencySwitcher`, `LocaleSwitcher`, `FormattedAmount`, `LocaleContext`, `CurrencyContext`, `fxService`.
+- **Components**: `CurrencySwitcher`, `LocaleSwitcher`, `FormattedAmount`, `LocaleContext`, `CurrencyContext`, `fxService` (see `src/components/`, `src/context/`, and `src/services/`).
 
 ### 4. Transaction Simulation Preview (`#785`)
 - **Pre-Flight Inspection**: Simulates Soroban smart contract calls prior to opening wallet signature prompts.
 - **Decoded State Changes**: Provides human-readable previews of wallet balances, escrow changes, and protocol fee deductions.
 - **Failure Blocking**: Blocks signature prompts when a transaction simulation fails or exceeds limits, preventing wasted gas and failed executions.
-- **Components**: `SimulationPreviewModal`, `SimulationResultView`, `SimulationContext`, `simulationService`.
+- **Components**: `SimulationPreviewModal`, `SimulationResultView`, `SimulationContext`, `simulationService` (see `src/components/`, `src/context/`, and `src/services/`).
 
 ### 5. Unified Stellar Wallet Connection (`#774`)
 - **Adapters**: A shared `WalletAdapter` contract supports Freighter and Rabet without coupling consuming components to extension-specific APIs.
@@ -85,8 +85,22 @@ transaction, or move funds. They are not a live-wallet integration certification
 - **Payout Transparency**: Cross-references GitHub issues with on-chain treasury disbursements, shows transaction hashes.
 - **Contributor Leaderboard**: Rankings by total points earned, completed issues, disbursed vs pending payouts.
 - **Program Statistics**: Completion rates, disbursement rates, active contributor counts, visual breakdowns.
-- **Components**: `WaveDashboard`, `WaveIssueList`, `ContributorLeaderboard`, `WaveStatsOverview`, `waveService`.
+- **Components**: `WaveDashboard`, `WaveIssueList`, `ContributorLeaderboard`, `WaveStatsOverview` (under `src/components/wave-dashboard/`), and `waveService` (under `src/services/`).
 - **Documentation**: See `README_WAVE.md` for detailed guide.
+
+## Package Ownership
+
+This directory contains two package manifests:
+
+- `apps/web/package.json` — the main web application. **It owns the shared types and services.**
+- `apps/web/treasury/package.json` — the treasury app, which has its own `package.json`, `tsconfig.json`, and `vite.config.ts`.
+
+The treasury app consumes the shared modules from this package via relative imports:
+
+- Shared types: `apps/web/src/types/`
+- Shared services: `apps/web/src/services/`
+
+If you are editing a shared type or service, the change belongs in `apps/web/src` (under `src/types` or `src/services`), **not** in `apps/web/treasury`. The treasury app only imports them; it does not own them. Neither package is being restructured — this note exists purely to make ownership clear.
 
 ## Verification & Testing
 Run unit tests and verification via:
@@ -115,7 +129,7 @@ never used in production paths.
 Before the mint step the wizard:
 
 1. Computes SHA-256 over the exact document bytes with Web Crypto
-   (`InvoiceWizardService.computeMetadataHash`) — browsers without
+   (`InvoiceWizardService.computeMetadataHash`, in `src/services/`) — browsers without
    `crypto.subtle` get a graceful "unsupported" message and minting stays
    disabled.
 2. Rejects empty files *before* the hash step.

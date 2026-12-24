@@ -15,18 +15,23 @@ export const CurrencySwitcher: React.FC = () => {
 
   return (
     <div className="currency-switcher relative inline-block text-left">
-      <select
-        value={currency}
-        onChange={(e) => setCurrency(e.target.value as SupportedCurrency)}
-        className="px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      <div
+        role="group"
         aria-label="Select Preferred Currency"
+        className="inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white p-1"
       >
         {CURRENCIES.map((c) => (
-          <option key={c.code} value={c.code}>
+          <button
+            key={c.code}
+            type="button"
+            onClick={() => setCurrency(c.code)}
+            aria-pressed={c.code === currency ? 'true' : 'false'}
+            className="px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
             {c.symbol} {c.code}
-          </option>
+          </button>
         ))}
-      </select>
+      </div>
     </div>
   );
 };

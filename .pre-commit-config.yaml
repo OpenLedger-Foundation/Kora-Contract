@@ -4,7 +4,8 @@
 # "Testing & Verification") so formatting, linting, and the fast unit-test
 # subset are enforced before a commit is created.
 #
-# Install with:  pip install pre-commit && pre-commit install
+# Install with:  make hooks
+# (equivalent to: pip install pre-commit && pre-commit install)
 # Run manually:  pre-commit run --all-files
 #
 # Skip the hooks for an exceptional commit with:  git commit --no-verify

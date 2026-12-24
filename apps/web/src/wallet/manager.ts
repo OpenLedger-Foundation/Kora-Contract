@@ -297,25 +297,22 @@ export class WalletManager {
         ? undefined
         : this.adapters.get(this.state.walletId);
 
+    // Ask the adapter to disconnect first. If it rejects, the wallet may still
+    // be connected, so keep the current session state and persisted wallet
+    // intact and surface the failure to the caller.
+    await adapter?.disconnect();
+
+    // A newer operation started while the adapter was disconnecting; do not
+    // clobber its state.
+    if (token !== this.operation) return;
+
     this.stopAdapterSubscription();
-    // Clear the usable local session immediately. A slow extension must not
-    // leave a connected account visible or later erase a newer connection.
     persistLastWallet(this.storage, null);
     this.state = {
       ...DEFAULT_STATE,
       expectedNetwork: this.state.expectedNetwork,
     };
     this.emit();
-
-    try {
-      await adapter?.disconnect();
-    } catch {
-      if (token === this.operation) {
-        this.setState({
-          error: 'Local session cleared. The wallet extension did not confirm disconnect.',
-        });
-      }
-    }
   }
 
   dispose(): void {
