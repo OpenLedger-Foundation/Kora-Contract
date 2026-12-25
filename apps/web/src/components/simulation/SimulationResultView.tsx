@@ -26,7 +26,7 @@ export const SimulationResultView: React.FC<SimulationResultViewProps> = ({ simu
       <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-xl flex items-center justify-between">
         <div className="flex items-center space-x-2 text-emerald-800 font-semibold text-xs">
           <span>✅</span>
-          <span>Pre-flight Simulation Succeeded</span>
+          <span id="simulation-preview-heading">Pre-flight Simulation Succeeded</span>
         </div>
         <span className="text-[11px] text-emerald-600">Time: {simulation.simulationTimeMs}ms</span>
       </div>
