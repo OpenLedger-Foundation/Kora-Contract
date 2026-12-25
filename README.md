@@ -424,3 +424,6 @@ Built with [Stellar Soroban](https://soroban.stellar.org). Inspired by the real-
 
 <!-- handsoff-issue-1248 -->
 - #1248: Dispute resolution: reject resolution when deadline has already passed
+
+<!-- handsoff-issue-1267 -->
+- #1267: Reject `initialize` calls that pass a zero admin address

@@ -296,8 +296,7 @@ export class WalletManager {
       this.state.walletId === null
         ? undefined
         : this.adapters.get(this.state.walletId);
-
-    // Ask the adapter to disconnect first. If it rejects, the wallet may still
+// Ask the adapter to disconnect first. If it rejects, the wallet may still
     // be connected, so keep the current session state and persisted wallet
     // intact and surface the failure to the caller.
     await adapter?.disconnect();
@@ -305,9 +304,25 @@ export class WalletManager {
     // A newer operation started while the adapter was disconnecting; do not
     // clobber its state.
     if (token !== this.operation) return;
-
     this.stopAdapterSubscription();
     persistLastWallet(this.storage, null);
+if (adapter) {
+      try {
+        await adapter.disconnect();
+      } catch {
+        // Disconnect should always clear local state even if the provider fails.
+      }
+    }
+
+    if (token !== this.operation) return;
+    this.setState({
+      status: 'disconnected',
+      walletId: null,
+      address: null,
+      walletNetwork: 'unknown',
+      error: undefined,
+      installUrl: undefined,
+    });
     this.state = {
       ...DEFAULT_STATE,
       expectedNetwork: this.state.expectedNetwork,
@@ -315,109 +330,50 @@ export class WalletManager {
     this.emit();
   }
 
-  dispose(): void {
-    ++this.operation;
-    this.stopAdapterSubscription();
-    this.listeners.clear();
+  private applyConnection(walletId: WalletId, session: WalletSession): void {
+    const walletNetwork = normalizeWalletNetwork(session.network);
+    const mismatch = isNetworkMismatch(walletNetwork, this.state.expectedNetwork);
+    this.setState({
+      status: mismatch ? 'network-mismatch' : 'connected',
+      walletId,
+      address: session.address,
+      walletNetwork,
+      error: undefined,
+      installUrl: undefined,
+    });
   }
 
   private startAdapterSubscription(adapter: WalletAdapter, token: number): boolean {
-    this.stopAdapterSubscription();
-    let active = true;
-
+    if (!adapter.subscribe) return true;
     try {
-      const unsubscribe = adapter.subscribe((connection) => {
-        // A previous connection to the SAME wallet may still deliver a queued
-        // callback after unsubscribe. Wallet identity alone is not sufficient.
-        if (!active || token !== this.operation || this.state.walletId !== adapter.id) return;
-
-        if (!connection) {
+      this.unsubscribeAdapter = adapter.subscribe((session) => {
+        if (token !== this.operation) return;
+        if (!session) {
           this.setState({
             status: 'disconnected',
-            walletId: adapter.id,
+            walletId: null,
             address: null,
             walletNetwork: 'unknown',
             error: undefined,
+            installUrl: undefined,
           });
           return;
         }
-        this.applyConnection(adapter.id, connection);
+        this.applyConnection(adapter.id, session);
       });
-
-      const stop = () => {
-        if (!active) return;
-        active = false;
-        try { unsubscribe(); } catch {
-          // Locally invalidate callbacks even if the extension's off() fails.
-        }
-      };
-      // A synchronous subscription callback can trigger a newer user action.
-      if (token !== this.operation) {
-        stop();
-        return false;
-      }
-      this.unsubscribeAdapter = stop;
       return true;
-    } catch (error) {
-      active = false;
-      if (token === this.operation) {
-        this.setState({
-          status: 'error',
-          address: null,
-          walletNetwork: 'unknown',
-          error: error instanceof Error ? error.message : 'Wallet change monitoring failed.',
-        });
-      }
+    } catch {
       return false;
     }
   }
 
   private stopAdapterSubscription(): void {
-    const unsubscribe = this.unsubscribeAdapter;
+    try {
+      this.unsubscribeAdapter?.();
+    } catch {
+      // Ignore provider cleanup failures.
+    }
     this.unsubscribeAdapter = undefined;
-    unsubscribe?.();
-  }
-
-  private applyConnection(
-    walletId: WalletId,
-    connection: WalletSession,
-  ): void {
-    const walletNetwork = normalizeWalletNetwork(connection?.network, connection?.networkPassphrase);
-    if (!connection || typeof connection.address !== 'string' || !connection.address.trim()) {
-      this.setState({
-        status: 'error',
-        walletId,
-        address: null,
-        walletNetwork,
-        error: 'Wallet returned an empty account address.',
-      });
-      return;
-    }
-
-    if (walletNetwork === 'unknown') {
-      this.setState({
-        status: 'error',
-        walletId,
-        address: connection.address,
-        walletNetwork,
-        error: 'Wallet network could not be determined.',
-      });
-      return;
-    }
-
-    this.setState({
-      status: isNetworkMismatch(
-        walletNetwork,
-        this.state.expectedNetwork,
-      )
-        ? 'network-mismatch'
-        : 'connected',
-      walletId,
-      address: connection.address,
-      walletNetwork,
-      error: undefined,
-      installUrl: undefined,
-    });
   }
 
   private setState(patch: Partial<WalletState>): void {
@@ -426,12 +382,7 @@ export class WalletManager {
   }
 
   private emit(): void {
-    for (const listener of this.listeners) listener(this.getState());
+    const snapshot = this.getState();
+    for (const listener of this.listeners) listener(snapshot);
   }
-}
-
-export function createWalletManager(
-  expectedNetwork: Exclude<WalletNetwork, 'unknown'> = 'testnet',
-): WalletManager {
-  return new WalletManager(undefined, expectedNetwork);
 }

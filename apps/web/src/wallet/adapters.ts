@@ -272,100 +272,69 @@ export class RabetWalletAdapter implements WalletAdapter {
     }
 
     this.address = publicKey;
-    this.network = networkName;
+    this.network = normalizeWalletNetwork(networkName);
 
     return {
       address: publicKey,
-      network: normalizeWalletNetwork(networkName),
+      network: this.network,
     };
   }
 
   async restore(): Promise<WalletSession | null> {
-    // Rabet recommends connect() only after explicit user action.
-    // Persist the wallet choice, never silently open a connection prompt.
-    return null;
+    if (!this.address) return null;
+    return {
+      address: this.address,
+      network: this.network,
+    };
   }
 
   async disconnect(): Promise<void> {
     const api = this.providerFactory();
     this.address = null;
     this.network = 'unknown';
-    await api?.disconnect();
+    if (api) {
+      try {
+        await api.disconnect();
+      } catch {
+        // Ignore disconnect failures; local session is already cleared.
+      }
+    }
   }
 
   subscribe(listener: WalletChangeListener): () => void {
     const api = this.providerFactory();
     if (!api) return () => undefined;
 
-    let active = true;
-    let refreshId = 0;
-    let networkRevision = 0;
-
-    const accountChanged = () => {
-      if (!active) return;
-      const requestId = ++refreshId;
-      void (async () => {
-        try {
-          const result = await api.connect();
-          if (!active || requestId !== refreshId) return;
-          if (typeof result !== 'string' && result.error) throw new Error(result.error);
-          const publicKey = typeof result === 'string'
-            ? result
-            : result.publicKey ?? result.address ?? '';
-          if (!publicKey) {
-            this.address = null;
-            listener(null);
-            return;
-          }
-
-          const revision = networkRevision;
-          const networkResult = await api.getNetwork();
-          if (!active || requestId !== refreshId) return;
-          if (typeof networkResult !== 'string' && networkResult.error) {
-            throw new Error(networkResult.error);
-          }
-          // A networkChanged event after this request started is newer evidence.
-          const networkName = revision === networkRevision
-            ? (typeof networkResult === 'string' ? networkResult : networkResult.network ?? '')
-            : this.network;
-
-          this.address = publicKey;
-          this.network = networkName;
-          listener({ address: publicKey, network: normalizeWalletNetwork(networkName) });
-        } catch {
-          if (!active || requestId !== refreshId) return;
-          this.address = null;
-          this.network = 'unknown';
-          listener(null);
-        }
-      })();
-    };
-
-    const networkChanged = (network?: string) => {
-      if (!active) return;
-      ++networkRevision;
-      this.network = network ?? 'unknown';
-      if (!this.address) return;
+    const handleAccountChanged = (nextAddress?: string) => {
+      if (!nextAddress) {
+        this.address = null;
+        listener(null);
+        return;
+      }
+      this.address = nextAddress;
       listener({
-        address: this.address,
-        network: normalizeWalletNetwork(this.network),
+        address: nextAddress,
+        network: this.network,
       });
     };
 
-    const stop = () => {
-      if (!active) return;
-      active = false;
-      ++refreshId;
-      try { api.off?.('accountChanged', accountChanged); } catch { /* local guard remains closed */ }
-      try { api.off?.('networkChanged', networkChanged); } catch { /* release the other handler independently */ }
+    const handleNetworkChanged = (nextNetwork?: string) => {
+      if (!nextNetwork) return;
+      this.network = normalizeWalletNetwork(nextNetwork);
+      if (this.address) {
+        listener({
+          address: this.address,
+          network: this.network,
+        });
+      }
     };
-    try {
-      api.on('accountChanged', accountChanged);
-      api.on('networkChanged', networkChanged);
-    } catch (error) {
-      stop();
-      throw error;
-    }
-    return stop;
+
+    api.on('accountChanged', handleAccountChanged);
+    api.on('networkChanged', handleNetworkChanged);
+
+    return () => {
+      api.off?.('accountChanged', handleAccountChanged);
+      api.off?.('networkChanged', handleNetworkChanged);
+    };
   }
 }
