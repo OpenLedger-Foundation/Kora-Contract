@@ -85,7 +85,10 @@ export function DataTable<T extends Record<string, any>>({
     ? Math.min(totalRows, startIndex + visibleCount)
     : totalRows;
 
-  const visibleRows = sortedData.slice(startIndex, endIndex);
+  const visibleRows = useMemo(
+    () => sortedData.slice(startIndex, endIndex),
+    [sortedData, startIndex, endIndex]
+  );
 
   // Handle scroll for virtualized viewport
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
@@ -214,30 +217,33 @@ export function DataTable<T extends Record<string, any>>({
                   onClick={() => onRowClick && onRowClick(row)}
                   style={{ height: `${rowHeight}px` }}
                   className={`hover:bg-gray-50 transition-colors ${
-                    isFocused ? 'bg-indigo-50 border-l-4 border-indigo-600 font-semibold' : ''
-                  } ${onRowClick ? 'cursor-pointer' : ''}`}
+                    isFocused ? 'bg-indigo-50 border-l-2 border-indigo-500' : ''
+                  }`}
                 >
-                  {columns.map((col) => {
-                    const rawVal = col.accessor(row);
-                    const cellContent = col.cell ? col.cell(rawVal, row) : String(rawVal ?? '');
-
-                    return (
-                      <td
-                        key={String(col.id)}
-                        role="gridcell"
-                        style={{ textAlign: col.align || 'left' }}
-                        className="p-3 text-gray-800"
-                      >
-                        {cellContent}
-                      </td>
-                    );
-                  })}
+                  {columns.map((col) => (
+                    <td
+                      key={String(col.id)}
+                      role="gridcell"
+                      style={{ textAlign: col.align || 'left' }}
+                      className="p-3 text-gray-700"
+                    >
+                      {col.render ? col.render(row) : col.accessor(row)}
+                    </td>
+                  ))}
                 </tr>
               );
             })}
 
             {virtualized && endIndex < totalRows && (
               <tr style={{ height: `${(totalRows - endIndex) * rowHeight}px` }} aria-hidden="true" />
+            )}
+
+            {sortedData.length === 0 && (
+              <tr>
+                <td colSpan={columns.length} className="p-6 text-center text-gray-500">
+                  No records found.
+                </td>
+              </tr>
             )}
           </tbody>
         </table>
