@@ -111,3 +111,22 @@ export class RepaymentService {
     }
   }
 }
+
+export interface ContractError extends Error {
+  code?: number | string;
+  cause?: unknown;
+}
+
+export function preserveContractError(error: unknown): ContractError {
+  const original = error as { code?: number | string; message?: string } | undefined;
+  const message =
+    original && typeof original.message === 'string' && original.message.length > 0
+      ? original.message
+      : 'Contract call failed';
+  const wrapped = new Error(message) as ContractError;
+  if (original && original.code !== undefined) {
+    wrapped.code = original.code;
+  }
+  wrapped.cause = error;
+  return wrapped;
+}

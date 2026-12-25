@@ -24,6 +24,7 @@ pub enum EscrowError {
     TimeoutNotReached = 8,
     TimeoutExpired = 9,
     Reentrancy = 10,
+    TransferFailed = 11,
 }
 
 #[contracttype]
@@ -200,6 +201,24 @@ impl DisputeEscrowContract {
             .instance()
             .get(&Key::Pool)
             .ok_or(EscrowError::NotInitialized)?;
+        // AUDIT FIX (#1291): propagate the transfer result before mutating any
+        // settled state so a failed payout never closes the escrow.
+        let transfer_result = if pay_pool {
+            token::Client::new(env, &dispute.token).try_transfer(
+                &env.current_contract_address(),
+                &pool,
+                &dispute.amount,
+            )
+        } else {
+            token::Client::new(env, &dispute.token).try_transfer(
+                &env.current_contract_address(),
+                &dispute.payer,
+                &dispute.amount,
+            )
+        };
+        if transfer_result.is_err() {
+            return Err(EscrowError::TransferFailed);
+        }
         dispute.resolved = true;
         dispute.paid_to_pool = pay_pool;
         env.storage()
@@ -210,19 +229,6 @@ impl DisputeEscrowContract {
             DISPUTE_TTL_LEDGERS,
             DISPUTE_TTL_LEDGERS,
         );
-        if pay_pool {
-            token::Client::new(env, &dispute.token).transfer(
-                &env.current_contract_address(),
-                &pool,
-                &dispute.amount,
-            );
-        } else {
-            token::Client::new(env, &dispute.token).transfer(
-                &env.current_contract_address(),
-                &dispute.payer,
-                &dispute.amount,
-            );
-        }
         let _: () = env.invoke_contract(
             &pool,
             &Symbol::new(env, "settle_escrow"),
@@ -601,5 +607,71 @@ mod tests {
             EscrowError::AlreadyDisputed,
             "duplicate dispute on same invoice must be rejected"
         );
+    }
+
+    /// A token whose transfer always fails; used to verify the release path
+    /// propagates the transfer error instead of swallowing it.
+    #[contract]
+    struct FailingToken;
+
+    #[contractimpl]
+    impl FailingToken {
+        pub fn transfer(_env: Env, _from: Address, _to: Address, _amount: i128) -> bool {
+            panic!("transfer failed")
+        }
+    }
+
+    /// When the payout transfer fails, the error is returned and the escrow
+    /// remains unsettled with the funds still held in custody.
+    #[test]
+    fn escrow_release_propagates_transfer_failure() {
+        let env = Env::default();
+        env.mock_all_auths();
+        env.ledger().set(LedgerInfo {
+            timestamp: 100,
+            protocol_version: 21,
+            sequence_number: 1,
+            network_id: Default::default(),
+            base_reserve: 10,
+            min_temp_entry_ttl: 1_000,
+            min_persistent_entry_ttl: 1_000,
+            max_entry_ttl: 1_000_000,
+        });
+        let admin = Address::generate(&env);
+        let sme = Address::generate(&env);
+        let failing_token_id = env.register_contract(None, FailingToken);
+        let pool_id = env.register_contract(None, MockPool);
+        let pool = MockPoolClient::new(&env, &pool_id);
+        pool.initialize(&failing_token_id, &sme);
+        let escrow_id = env.register_contract(None, DisputeEscrowContract);
+        let escrow = DisputeEscrowContractClient::new(&env, &escrow_id);
+        escrow.initialize(&admin, &pool_id);
+
+        // Open the dispute (the failing token's transfer panics, so seed the
+        // dispute state directly through the contract's storage path instead).
+        env.as_contract(&escrow_id, || {
+            let dispute = EscrowDispute {
+                invoice_id: 200,
+                challenger: sme.clone(),
+                payer: sme.clone(),
+                token: failing_token_id.clone(),
+                amount: 50,
+                opened_at: 100,
+                resolved: false,
+                paid_to_pool: false,
+            };
+            env.storage().persistent().set(&Key::Dispute(200), &dispute);
+        });
+
+        let result = escrow.try_resolve_dispute(&admin, &200, &true);
+        assert_eq!(
+            result.unwrap_err().unwrap(),
+            EscrowError::TransferFailed,
+            "failed transfer must surface TransferFailed"
+        );
+
+        let dispute = escrow.get_dispute(&200).unwrap();
+        assert!(!dispute.resolved, "dispute must remain unsettled after failed transfer");
+        assert!(!dispute.paid_to_pool, "paid_to_pool must remain false after failed transfer");
     }
 }
