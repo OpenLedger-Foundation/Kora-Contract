@@ -1334,6 +1334,68 @@ impl InvoiceNftContract {
         ids.slice(start..end)
     }
 
+    /// Return every invoice whose lifecycle status equals `status` (#1366).
+    ///
+    /// Scans the hot keys of all allocated invoice IDs and merges each match
+    /// with its cold metadata record, mirroring `get_invoice`'s shape.
+    ///
+    /// **Errors:**
+    /// - `InvoiceNftError::InvalidInvoiceStatus` — `status` does not decode to
+    ///   a known `InvoiceStatus` lifecycle variant. An unrecognized filter (a
+    ///   typo or a stale client sending a retired variant) must fail loudly;
+    ///   it must not be conflated with "no invoices currently in that state".
+    pub fn get_invoices_by_status(env: Env, status: InvoiceStatus) -> Result<Vec<Invoice>, InvoiceNftError> {
+        // Fail closed on any discriminant outside the known lifecycle set.
+        // A wildcard arm is intentionally avoided in the success path so an
+        // unrecognized status can never fall through to an empty result.
+        if !matches!(
+            status,
+            InvoiceStatus::Created
+                | InvoiceStatus::Listed
+                | InvoiceStatus::Funded
+                | InvoiceStatus::Repaid
+                | InvoiceStatus::Defaulted
+        ) {
+            return Err(InvoiceNftError::InvalidInvoiceStatus);
+        }
+
+        let next_id: u64 = env.storage().instance().get(&DataKey::NextId).unwrap_or(1);
+        let mut invoices: Vec<Invoice> = Vec::new(&env);
+        let mut id: u64 = 1;
+        while id < next_id {
+            if let Some(hot) = env
+                .storage()
+                .persistent()
+                .get::<DataKey, InvoiceHot>(&DataKey::InvoiceHot(id))
+            {
+                if hot.status == status {
+                    // Cold record missing for a live hot record is a corrupt
+                    // split; surface it instead of silently skipping the ID.
+                    let cold = Self::load_cold(&env, id)?;
+                    invoices.push_back(Invoice {
+                        id: hot.id,
+                        sme: hot.sme,
+                        debtor_hash: cold.debtor_hash,
+                        amount: hot.amount,
+                        currency: hot.currency,
+                        due_date: hot.due_date,
+                        ipfs_cid: cold.ipfs_cid,
+                        metadata_hash: cold.metadata_hash,
+                        risk_score: hot.risk_score,
+                        risk_tier: hot.risk_tier,
+                        status: hot.status,
+                        created_at: hot.created_at,
+                        funded_at: hot.funded_at,
+                        repaid_at: hot.repaid_at,
+                        notes: cold.notes,
+                    });
+                }
+            }
+            id += 1;
+        }
+        Ok(invoices)
+    }
+
     // ── Metadata hash ────────────────────────────────────────────────────���────
 
     pub fn commit_metadata_hash(

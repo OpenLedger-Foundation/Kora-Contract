@@ -103,11 +103,29 @@ export function WalletConnection({
         </p>
       ) : null}
 
+<div className="flex flex-wrap gap-2">
+        {wallets.map((wallet) => (
+          <button
+            key={wallet.id}
+            type="button"
+            disabled={status === 'connecting'}
+            aria-busy={
+              status === 'connecting' && wallet.id === walletId
+            }
+            onClick={() => void connect(wallet.id).catch(() => undefined)}
+          >
+            {status === 'connecting' && wallet.id === walletId
+              ? 'Connecting ' + wallet.label + '…'
+              : 'Connect ' + wallet.label}
+          </button>
+        ))}
+      </div>
       {errorMessage ? (
         <p className="wallet-connection__error" role="alert">
           {errorMessage}
         </p>
       ) : null}
     </div>
+    </section>
   );
 }
