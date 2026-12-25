@@ -1,5 +1,5 @@
 [package]
-name = "kora-dispute-escrow"
+name = "dispute_escrow"
 version = "0.1.0"
 edition = "2021"
 
@@ -8,7 +8,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 soroban-sdk = { workspace = true }
-kora-shared = { path = "../shared" }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
+
+[profile.release]
+panic = "abort"
