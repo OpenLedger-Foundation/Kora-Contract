@@ -48,6 +48,14 @@ export const TransactionStatusTracker: React.FC<TxTrackerProps> = ({ status, onR
         </div>
       )}
 
+      {/* Revert Reason */}
+      {status.state === 'failed' && status.revertReason && (
+        <div className="bg-red-50 border border-red-200 p-3 rounded-lg text-xs text-red-800">
+          <p className="font-semibold">Revert Reason</p>
+          <p className="mt-1 break-words">{status.revertReason}</p>
+        </div>
+      )}
+
       {/* Failure Details & Debug Accordion */}
       {status.rawErrorDetails && (
         <div className="space-y-2">

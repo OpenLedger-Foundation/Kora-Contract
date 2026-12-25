@@ -34,7 +34,7 @@ export const GrantDisbursements: React.FC = () => {
       setGrants(data.grants);
       setTotal(data.total);
     } catch (err) {
-      setError('Failed to load grant disbursements');
+      setError(err instanceof Error && err.message ? err.message : 'Failed to load grant disbursements');
       console.error(err);
     } finally {
       setLoading(false);

@@ -32,7 +32,8 @@ export const FeeSweepHistory: React.FC = () => {
       setSweeps(data.sweeps);
       setTotal(data.total);
     } catch (err) {
-      setError('Failed to load fee sweep history');
+      const message = err instanceof Error && err.message ? err.message : 'Failed to load fee sweep history';
+      setError(message);
       console.error(err);
     } finally {
       setLoading(false);

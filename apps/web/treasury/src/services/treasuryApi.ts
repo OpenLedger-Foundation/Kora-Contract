@@ -125,6 +125,26 @@ class TreasuryApiClient {
         return this.api.request(config);
       }
     );
+
+      (error: AxiosError) => {
+        const status = error.response?.status;
+        const data = error.response?.data;
+        let message: string | undefined;
+
+        if (typeof data === 'string') {
+          message = data.trim() || undefined;
+        } else if (data && typeof data === 'object') {
+          const record = data as Record<string, unknown>;
+          const candidate = record.message ?? record.error;
+          if (typeof candidate === 'string') {
+            message = candidate;
+          }
+
+        if (status !== undefined) {
+          const detail = message || error.message || 'Request failed';
+          return Promise.reject(new Error(`Request failed (${status}): ${detail}`));
+
+        return Promise.reject(error);
   }
 
   /**

@@ -17,6 +17,7 @@ export interface TxStatusState {
   failureClass: TxFailureClass | null;
   userFacingMessage: string;
   rawErrorDetails: string | null;
+  revertReason?: string | null;
   submittedAt: number | null;
   confirmedAt: number | null;
   isLateSuccess: boolean;
