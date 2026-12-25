@@ -1,9 +1,13 @@
 import React from 'react';
-import { useNotifications } from '../../context/NotificationContext';
+import { useNotificationActions, useNotificationState } from '../../context/NotificationContext';
 import { NotificationPanel } from './NotificationPanel';
 
 export const NotificationCenter: React.FC = () => {
-  const { unreadCount, setIsOpen } = useNotifications();
+  // Only subscribe to the volatile count — this component does not need the
+  // full notifications array or any action state.
+  const { unreadCount } = useNotificationState();
+  // Stable action callbacks; this hook never triggers a re-render on its own.
+  const { setIsOpen } = useNotificationActions();
 
   const unreadLabel = unreadCount === 1 ? '1 unread' : `${unreadCount} unread`;
 
