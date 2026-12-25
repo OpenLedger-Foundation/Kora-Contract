@@ -103,6 +103,23 @@ export const FeeSweepHistory: React.FC = () => {
                       +{sweep.amountFormatted}
                     </td>
                     <td className="py-3 px-4 text-center">
+                      {sweep.status === 'failed' && (
+                        <span
+                          className="inline-block px-2 py-1 text-xs bg-red-100 text-red-800 rounded mr-2"
+                          title={
+                            sweep.errorCode
+                              ? `Contract error code: ${sweep.errorCode}`
+                              : 'Sweep failed'
+                          }
+                        >
+                          Failed
+                          {sweep.errorCode && (
+                            <span className="ml-1 font-mono">
+                              ({sweep.errorCode})
+                            </span>
+                          )}
+                        </span>
+                      )}
                       <a
                         href={sweep.blockExplorerUrl}
                         target="_blank"

@@ -28,6 +28,8 @@ export interface FeeSweep {
   amountFormatted: string;
   txHash: string;
   blockExplorerUrl: string;
+  status?: 'success' | 'failed';
+  errorCode?: string;
 }
 
 export interface GrantDisbursement {
@@ -105,7 +107,12 @@ class TreasuryApiClient {
     toDate?: number;
   }): Promise<{ sweeps: FeeSweep[]; total: number }> {
     const response = await this.api.get('/treasury/fee-sweeps', { params });
-    return response.data;
+    const data = response.data;
+    const sweeps: FeeSweep[] = (data?.sweeps ?? []).map((sweep: FeeSweep & { error_code?: string }) => ({
+      ...sweep,
+      errorCode: sweep.errorCode ?? sweep.error_code,
+    }));
+    return { ...data, sweeps };
   }
 
   /**
@@ -146,8 +153,14 @@ class TreasuryApiClient {
    * Get fee sweep by transaction hash
    */
   async getFeeSweepByTxHash(txHash: string): Promise<FeeSweep> {
-    const response = await this.api.get<FeeSweep>(`/treasury/fee-sweeps/${txHash}`);
-    return response.data;
+    const response = await this.api.get<FeeSweep & { error_code?: string }>(
+      `/treasury/fee-sweeps/${txHash}`
+    );
+    const sweep = response.data;
+    return {
+      ...sweep,
+      errorCode: sweep.errorCode ?? sweep.error_code,
+    };
   }
 
   /**

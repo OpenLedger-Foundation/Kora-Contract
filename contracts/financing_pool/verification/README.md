@@ -141,6 +141,22 @@ explicitly asserts this returns `Err`, not `Ok` or a panic.
 
 ---
 
+## Read-Only Health View
+
+`financing_pool::get_health` is a cheap, read-only diagnostic view for
+operators. It returns a `PoolHealth` struct with:
+
+| Field | Meaning |
+|---|---|
+| `paused` | Whether the pool is currently paused, read through `access_control` |
+| `total_deposits` | Cumulative deposits recorded for the pool |
+| `total_outstanding` | Outstanding (unrepaid) amount still owed by the pool |
+| `config_version` | Current configuration version |
+
+The view performs no writes and introduces no new storage keys — it reads only
+existing storage entries, so it is safe to call at any time, including while
+the pool is paused.
+
 ## Running the Model
 
 ```bash
