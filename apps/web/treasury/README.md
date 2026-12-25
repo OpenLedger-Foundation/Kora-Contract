@@ -116,9 +116,18 @@ src/
 
 ## API Contract
 
+This section mirrors `src/services/treasuryApi.ts` method-for-method. Every
+call is a plain `axios.get`; the client does not parse a structured error
+body — any non-2xx response or network failure is caught generically and
+surfaced as a fixed, non-specific message (`"Failed to load ..."`) by the
+consuming component. There is no per-endpoint error contract to document
+beyond "the request can fail."
+
 ### GET /api/treasury/balances
 
-Returns current treasury balances.
+Returns current treasury balances. Called by `treasuryApi.getBalances()`.
+
+**Consumed by:** `src/components/TreasuryBalances.tsx` (polled every 30s).
 
 **Response:**
 ```json
@@ -137,7 +146,9 @@ Returns current treasury balances.
 
 ### GET /api/treasury/fee-sweeps
 
-Returns fee sweep history with pagination.
+Returns fee sweep history with pagination. Called by `treasuryApi.getFeeSweeps(params)`.
+
+**Consumed by:** `src/components/FeeSweepHistory.tsx`.
 
 **Query Params:**
 - `limit` (number): Results per page
@@ -165,9 +176,21 @@ Returns fee sweep history with pagination.
 }
 ```
 
+### GET /api/treasury/fee-sweeps/:txHash
+
+Returns a single fee sweep by transaction hash. Called by
+`treasuryApi.getFeeSweepByTxHash(txHash)`.
+
+**Consumed by:** nothing in this app today — the method exists on the
+client but no component currently calls it.
+
+**Response:** same shape as one entry of the `sweeps` array above.
+
 ### GET /api/treasury/grants
 
-Returns grant disbursement history.
+Returns grant disbursement history. Called by `treasuryApi.getGrants(params)`.
+
+**Consumed by:** `src/components/GrantDisbursements.tsx`.
 
 **Query Params:**
 - `limit` (number): Results per page
@@ -200,9 +223,27 @@ Returns grant disbursement history.
 }
 ```
 
+### GET /api/treasury/grants/:id
+
+Returns a single grant disbursement by id. Called by
+`treasuryApi.getGrantById(id)`.
+
+**Consumed by:** nothing in this app today — the method exists on the
+client but no component currently calls it.
+
+**Response:** same shape as one entry of the `grants` array above.
+
 ### GET /api/treasury/governance
 
-Returns governance outcomes affecting treasury.
+Returns governance outcomes affecting treasury. Called by
+`treasuryApi.getGovernanceOutcomes(params)`.
+
+**Consumed by:** nothing — `src/components/` currently contains only
+`TreasuryBalances.tsx`, `FeeSweepHistory.tsx`, and `GrantDisbursements.tsx`.
+The `GovernanceOutcomes.tsx` component listed under
+[Component Structure](#component-structure) and in
+[Features](#4-governance-outcomes) does not exist in this tree; `getStats`
+and `getGovernanceOutcomes` are defined on the client with no consumer.
 
 **Query Params:**
 - `limit` (number): Results per page
@@ -236,9 +277,20 @@ Returns governance outcomes affecting treasury.
 }
 ```
 
+### GET /api/treasury/governance/:id
+
+Returns a single governance proposal outcome by id. Called by
+`treasuryApi.getProposalById(id)`.
+
+**Consumed by:** nothing in this app today — see the note above.
+
+**Response:** same shape as one entry of the `proposals` array above.
+
 ### GET /api/treasury/stats
 
-Returns summary statistics.
+Returns summary statistics. Called by `treasuryApi.getStats()`.
+
+**Consumed by:** nothing in this app today — see the note above.
 
 **Response:**
 ```json
