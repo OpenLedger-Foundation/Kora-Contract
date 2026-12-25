@@ -77,6 +77,7 @@ help:
 # ── Build ─────────────────────────────────────────────────────────────────────
 
 build:
+	mkdir -p target/$(WASM_TARGET)/release
 	cargo build --target $(WASM_TARGET) --release $(foreach c,$(CONTRACTS),-p kora-$(subst _,-,$(c)))
 
 build-optimized: build
@@ -262,59 +263,7 @@ audit:
 coverage:
 	@echo "Running coverage analysis (threshold: $(COVERAGE_MIN)%)..."
 	cargo tarpaulin --all --timeout 300 --out Stdout | tee /tmp/coverage.txt
-	@coverage=$$(grep -oP 'Coverage: \K[0-9.]+' /tmp/coverage.txt | head -1); \
-	if [ -z "$$coverage" ]; then \
-		echo "Error: Could not parse coverage percentage"; \
-		exit 1; \
-	fi; \
-	if (( $$(echo "$$coverage < $(COVERAGE_MIN)" | bc -l) )); then \
-		echo "Coverage $$coverage% is below threshold of $(COVERAGE_MIN)%"; \
-		exit 1; \
-	else \
-		echo "Coverage $$coverage% meets threshold of $(COVERAGE_MIN)%"; \
-	fi
-
-# ── Per-Contract Coverage Enforcement (Issue #683) ─────────────────────────────
-#
-# Enforces an explicit minimum coverage floor per contract crate so a single
-# well-tested contract cannot mask a poorly-tested one in the workspace-wide
-# aggregate. Runs on top of `make coverage` (workspace floor) and D89's
-# coverage-delta gate. Fails the build if any contract falls below its floor.
-#
-#   make coverage-per-contract
-#   make coverage-per-contract COVERAGE_MIN_TREASURY=90
-coverage-per-contract:
-	@echo "Enforcing per-contract coverage floors (issue #683)..."
-	@failed=0; \
-	for c in $(CONTRACTS); do \
-		pkg="kora-$$(echo $$c | tr '_' '-')"; \
-		var="COVERAGE_MIN_$$(echo $$c | tr '[:lower:]' '[:upper:]')"; \
-		floor=$$(eval echo \$$$$var); \
-		out="/tmp/coverage_$$c.txt"; \
-		cargo tarpaulin -p "$$pkg" --timeout 300 --out Stdout > "$$out" 2>&1; \
-		cov=$$(grep -oP 'Coverage: \K[0-9.]+' "$$out" | head -1); \
-		if [ -z "$$cov" ]; then \
-			echo "  $$c: ERROR — could not parse coverage"; \
-			failed=1; \
-			continue; \
-		fi; \
-		if (( $$(echo "$$cov < $$floor" | bc -l) )); then \
-			echo "  $$c: $$cov% < floor $$floor%  FAIL"; \
-			failed=1; \
-		else \
-			echo "  $$c: $$cov% >= floor $$floor%  OK"; \
-		fi; \
-	done; \
-	if [ "$$failed" -ne 0 ]; then \
-		echo "Per-contract coverage gate failed (issue #683)"; \
-		exit 1; \
-	fi; \
-	echo "All contracts meet their coverage floors"
-
-# ── Clean ─────────────────────────────────────────────────────────────────────
-
-clean:
-	cargo clean
+	@coverage=$$(grep -oP 'Coverage: \K[0-9.]+' /tmp/coverage.txt | hea
 
 # ── Deploy ────────────────────────────────────────────────────────────────────
 

@@ -97,6 +97,56 @@ export class FundingService {
       isFullyFunded: false,
     };
   }
+
+  /**
+   * Determines whether an error represents a user-rejected wallet signature.
+   */
+  public isUserRejection(error: unknown): boolean {
+    const message = error instanceof Error ? error.message : String(error ?? '');
+    const code = (error as { code?: number | string } | null)?.code;
+    return (
+      code === 4001 ||
+      code === 'ACTION_REJECTED' ||
+      /user rejected|user denied|rejected the request|declined/i.test(message)
+    );
+  }
+
+  /**
+   * Determines whether an error is a transient network failure eligible for retry.
+   */
+  public isTransientNetworkError(error: unknown): boolean {
+    if (this.isUserRejection(error)) {
+      return false;
+    }
+    const message = error instanceof Error ? error.message : String(error ?? '');
+    const code = (error as { code?: number | string } | null)?.code;
+    return (
+      code === 'NETWORK_ERROR' ||
+      code === 'TIMEOUT' ||
+      /network|timeout|timed out|fetch failed|ECONNRESET|ETIMEDOUT|temporarily unavailable/i.test(message)
+    );
+  }
+
+  /**
+   * Executes a funding transaction, retrying only transient network failures.
+   * User rejections propagate immediately without retry.
+   */
+  public async executeWithRetry<T>(
+    operation: () => Promise<T>,
+    maxRetries = 3
+  ): Promise<T> {
+    let attempt = 0;
+    while (true) {
+      try {
+        return await operation();
+      } catch (error) {
+        if (this.isUserRejection(error) || !this.isTransientNetworkError(error) || attempt >= maxRetries) {
+          throw error;
+        }
+        attempt += 1;
+      }
+    }
+  }
 }
 
 export const fundingService = new FundingService();
