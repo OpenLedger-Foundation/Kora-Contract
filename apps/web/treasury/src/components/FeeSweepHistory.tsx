@@ -57,13 +57,20 @@ export const FeeSweepHistory: React.FC = () => {
     <div className="bg-white rounded-lg shadow-lg p-6">
       <h2 className="text-2xl font-bold mb-4">Fee Sweep History</h2>
 
-      {error && (
-        <div className="bg-red-50 border border-red-200 rounded p-4 text-red-700 mb-4">
-          {error}
+      {error ? (
+        <div
+          role="alert"
+          className="bg-red-50 border border-red-200 rounded p-6 text-center"
+        >
+          <p className="text-red-700 font-medium mb-4">{error}</p>
+          <button
+            onClick={loadSweeps}
+            className="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
+          >
+            Retry
+          </button>
         </div>
-      )}
-
-      {sweeps.length === 0 ? (
+      ) : sweeps.length === 0 ? (
         <div className="text-gray-500 text-center py-8">
           No fee sweeps recorded yet
         </div>
