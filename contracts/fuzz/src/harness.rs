@@ -147,6 +147,26 @@ impl Protocol<'static> {
     }
 }
 
+/// Run a fuzz target, recording the target name and a hex dump of the input
+/// if the target panics, before resuming the unwind so the fuzz runner still
+/// treats it as a crash.
+pub fn run_target<F: FnOnce()>(target: &str, input: &[u8], f: F) {
+    if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        eprintln!("fuzz target `{}` panicked on input: {}", target, hex_dump(input));
+        std::panic::resume_unwind(payload);
+    }
+}
+
+/// Format bytes as a lowercase hex string.
+fn hex_dump(input: &[u8]) -> String {
+    let mut out = String::with_capacity(input.len() * 2);
+    for b in input {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{:02x}", b);
+    }
+    out
+}
+
 impl<'a> Protocol<'a> {
     /// Resolve an actor-selector byte to one of the known addresses.
     pub fn actor(&self, sel: u8) -> Address {
@@ -176,5 +196,22 @@ impl<'a> Protocol<'a> {
             &None,
         );
         return res.ok().and_then(|r| r.ok());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn run_target_prints_context_on_panic() {
+        let input = [0xde, 0xad, 0xbe, 0xef];
+        let result = std::panic::catch_unwind(|| {
+            run_target("deliberate_panic", &input, || {
+                panic!("boom");
+            });
+        });
+        assert!(result.is_err(), "panic should be resumed");
+        assert_eq!(hex_dump(&input), "deadbeef");
     }
 }

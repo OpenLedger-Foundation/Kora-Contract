@@ -3926,6 +3926,24 @@ mod tests {
     }
 
     #[test]
+    fn test_buy_listing_self_purchase_rejected() {
+        let t = deploy();
+        let id = list_one(&t);
+        let seller_balance_before = t.token_client.balance(&t.seller);
+        let listing_before = t.mp.get_listing(&id);
+
+        let result = t.mp.try_buy_listing(&t.seller, &id);
+        assert_eq!(result.unwrap_err().unwrap(), KoraError::InvalidInput);
+
+        // No balance changed and listing state untouched.
+        assert_eq!(t.token_client.balance(&t.seller), seller_balance_before);
+        let listing_after = t.mp.get_listing(&id);
+        assert_eq!(listing_after.is_active, listing_before.is_active);
+        assert_eq!(listing_after.funded_amount, listing_before.funded_amount);
+    }
+    }
+
+    #[test]
     fn test_fund_invoice_no_referrer_full_fee_to_treasury() {
         // With no referrer, entire fee must go to treasury.
         // fee_bps = 50 (0.5%), amount = 10_000_000 → fee = 50_000 → treasury gets 50_000.
