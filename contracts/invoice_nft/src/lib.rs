@@ -737,6 +737,7 @@ impl InvoiceNftContract {
 
         require_non_zero_amount(amount)?;
         require_future_timestamp(&env, due_date)?;
+        Self::require_due_date_not_before_issue(due_date, env.ledger().timestamp())?;
         require_valid_risk_score(risk_score)?;
         require_risk_score_within_ceiling(risk_score, Self::get_protocol_config(env.clone()).max_risk_score)?;
 
@@ -913,6 +914,7 @@ impl InvoiceNftContract {
             let entry = invoices.get(i).unwrap();
             require_non_zero_amount(entry.amount)?;
             require_future_timestamp(&env, entry.due_date)?;
+            Self::require_due_date_not_before_issue(entry.due_date, env.ledger().timestamp())?;
             require_valid_risk_score(entry.risk_score)?;
             require_risk_score_within_ceiling(entry.risk_score, max_risk_score)?;
             require_non_empty_bytes(&entry.debtor_hash)?;
@@ -1025,6 +1027,10 @@ impl InvoiceNftContract {
         if hot.sme != sme {
             return Err(InvoiceNftError::Unauthorized);
         }
+        // An amendment keeps the invoice's original issue date; the new
+        // due_date must not precede it even though require_future_timestamp
+        // above only checked it against "now" (#1347).
+        Self::require_due_date_not_before_issue(due_date, hot.created_at)?;
 
         hot.amount = amount;
         hot.due_date = due_date;
@@ -1764,6 +1770,27 @@ impl InvoiceNftContract {
         Ok(())
     }
 
+    /// Reject a `due_date` that falls strictly before `issue_date` (#1347).
+    ///
+    /// In practice this is already unreachable: `due_date` is validated by
+    /// `require_future_timestamp` against `env.ledger().timestamp()`, and
+    /// `issue_date` is that same timestamp captured at mint time (ledger time
+    /// only moves forward, so a later `issue_date` — e.g. at `amend_invoice`,
+    /// which revalidates against the *current* timestamp without touching
+    /// `created_at` — can only be `<=` the current timestamp). This guard is
+    /// kept as an explicit, named invariant rather than relying on that
+    /// transitive proof, so a future change to either check can't silently
+    /// reopen the gap.
+    fn require_due_date_not_before_issue(
+        due_date: u64,
+        issue_date: u64,
+    ) -> Result<(), InvoiceNftError> {
+        if due_date < issue_date {
+            return Err(InvoiceNftError::InvalidDueDate);
+        }
+        Ok(())
+    }
+
     fn require_not_paused(env: &Env) -> Result<(), InvoiceNftError> {
         let ac: Address = env
             .storage()
@@ -2065,6 +2092,35 @@ mod tests {
             &Symbol::new(&env, "USDC"), &(env.ledger().timestamp() - 1), &ipfs_cid(&env), &10u32, &None,
         );
         assert_eq!(result.unwrap_err().unwrap(), InvoiceNftError::InvalidDueDate);
+    }
+
+    // ── require_due_date_not_before_issue (#1347) ───────────────────────────────
+    //
+    // Through the public mint/amend entry points this guard is provably
+    // unreachable: `require_future_timestamp` already rejects any `due_date`
+    // that isn't strictly after the current ledger time, and `issue_date`
+    // (whether the fresh `env.ledger().timestamp()` at mint, or the original
+    // `created_at` re-checked at amend) can never exceed that same current
+    // time. These tests exercise the guard function directly to pin its
+    // standalone behavior and the equal-date boundary.
+
+    #[test]
+    fn test_require_due_date_not_before_issue_rejects_earlier_due_date() {
+        let result = InvoiceNftContract::require_due_date_not_before_issue(999, 1_000);
+        assert_eq!(result.unwrap_err(), InvoiceNftError::InvalidDueDate);
+    }
+
+    #[test]
+    fn test_require_due_date_not_before_issue_allows_equal_due_date() {
+        // Same-day (same-instant) issue/due is the valid boundary for this
+        // guard in isolation; `require_future_timestamp` is what separately
+        // forbids it in practice on every real entry point.
+        assert!(InvoiceNftContract::require_due_date_not_before_issue(1_000, 1_000).is_ok());
+    }
+
+    #[test]
+    fn test_require_due_date_not_before_issue_allows_later_due_date() {
+        assert!(InvoiceNftContract::require_due_date_not_before_issue(1_001, 1_000).is_ok());
     }
 
     #[test]
