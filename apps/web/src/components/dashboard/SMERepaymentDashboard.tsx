@@ -4,7 +4,7 @@
  * and enables initiating full or partial repayments with transaction tracking.
  */
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { OutstandingInvoice, InvoiceRepaymentDetails } from '../../types/repayment';
 import { RepaymentService } from '../../services/repaymentService';
 import { TransactionStatusTracker } from './TransactionStatusTracker';
@@ -59,6 +59,15 @@ export const SMERepaymentDashboard: React.FC<Props> = ({ initialInvoices = DEFAU
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [txStatus, setTxStatus] = useState<TxStatusState>(TxTrackerService.createInitialState());
 
+  const invoiceDetails = useMemo(
+    () =>
+      invoices.map((inv) => ({
+        invoice: inv,
+        details: RepaymentService.calculateRepaymentDetails(inv),
+      })),
+    [invoices],
+  );
+
   const handleOpenRepayModal = (inv: OutstandingInvoice) => {
     const details = RepaymentService.calculateRepaymentDetails(inv);
     setSelectedInvoice({ invoice: inv, details });
@@ -109,8 +118,7 @@ export const SMERepaymentDashboard: React.FC<Props> = ({ initialInvoices = DEFAU
 
       {/* Invoice List */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {invoices.map((inv) => {
-          const details = RepaymentService.calculateRepaymentDetails(inv);
+        {invoiceDetails.map(({ invoice: inv, details }) => {
           return (
             <div key={inv.invoiceId} className="bg-white border rounded-xl p-5 shadow-sm space-y-3">
               <div className="flex justify-between items-start">

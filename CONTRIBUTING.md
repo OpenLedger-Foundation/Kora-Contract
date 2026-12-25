@@ -64,6 +64,18 @@ This project includes a pre-configured development container with all required d
 4. Verify setup: `make build && make test`
 5. Install the git hooks (optional, but recommended): `pip install pre-commit && pre-commit install`
 
+### Rust toolchain
+
+The repo pins its Rust toolchain in `rust-toolchain.toml`: channel `1.75.0` with the
+`rustfmt` and `clippy` components and the `wasm32-unknown-unknown` target. The dev
+container ships Rust, but not necessarily this exact toolchain — `rustup` will fetch the
+pinned channel, components, and target automatically the first time you run a `cargo`
+command in the repo. To install it ahead of time (or if you are not using the dev
+container), run:
+
+```bash
+rustup toolchain install 1.75.0 --component rustfmt --component clippy --target wasm32-unknown-unknown
+```
 
 ```bash
 # 1. Fork and clone

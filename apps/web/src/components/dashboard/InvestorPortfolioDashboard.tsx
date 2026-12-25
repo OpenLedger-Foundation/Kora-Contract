@@ -3,7 +3,7 @@
  * Displays aggregate investment metrics, risk/debtor exposure, active & historical positions.
  */
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { InvestorPosition } from '../../types/portfolio';
 import { PortfolioService } from '../../services/portfolioService';
 
@@ -65,10 +65,21 @@ const DEFAULT_POSITIONS: InvestorPosition[] = [
 export const InvestorPortfolioDashboard: React.FC<Props> = ({ initialPositions = DEFAULT_POSITIONS }) => {
   const [positions, setPositions] = useState<InvestorPosition[]>(initialPositions);
   const [selectedPosition, setSelectedPosition] = useState<InvestorPosition | null>(null);
+  const [statusFilter, setStatusFilter] = useState<string>('');
 
-  const metrics = PortfolioService.computePortfolioMetrics(positions);
-  const activePositions = PortfolioService.filterActivePositions(positions);
-  const historicalPositions = PortfolioService.filterHistoricalPositions(positions);
+  const metrics = useMemo(() => PortfolioService.computePortfolioMetrics(positions), [positions]);
+  const activePositions = useMemo(
+    () => PortfolioService.filterActivePositions(positions),
+    [positions]
+  );
+  const historicalPositions = useMemo(
+    () => PortfolioService.filterHistoricalPositions(positions),
+    [positions]
+  );
+  const filteredPositions = useMemo(
+    () => (statusFilter ? positions.filter((pos) => pos.status === statusFilter) : positions),
+    [positions, statusFilter]
+  );
 
   const handleTransferSecondary = (posId: string) => {
     const updated = PortfolioService.transferPositionOnSecondaryMarket(positions, posId);
@@ -152,7 +163,19 @@ export const InvestorPortfolioDashboard: React.FC<Props> = ({ initialPositions =
 
       {/* Active Positions Table */}
       <div className="bg-white p-5 rounded-xl border border-gray-100 shadow-sm">
-        <h3 className="font-semibold text-gray-800 mb-3">Active Positions</h3>
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="font-semibold text-gray-800">Active Positions</h3>
+          <select
+            aria-label="Filter positions by status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="text-xs border border-gray-200 rounded px-2 py-1"
+          >
+            <option value="">All</option>
+            <option value="Active">Active</option>
+            <option value="Completed">Completed</option>
+          </select>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
@@ -165,7 +188,7 @@ export const InvestorPortfolioDashboard: React.FC<Props> = ({ initialPositions =
               </tr>
             </thead>
             <tbody>
-              {activePositions.map((pos) => (
+              {filteredPositions.map((pos) => (
                 <tr key={pos.id} className="border-b hover:bg-gray-50">
                   <td className="py-3 font-medium text-gray-900">{pos.debtorName} ({pos.invoiceId})</td>
                   <td className="py-3"><span className="px-2 py-1 bg-blue-50 text-blue-700 rounded font-semibold text-xs">{pos.riskTier}</span></td>
