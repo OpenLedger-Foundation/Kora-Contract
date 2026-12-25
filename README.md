@@ -415,3 +415,12 @@ Built with [Stellar Soroban](https://soroban.stellar.org). Inspired by the real-
 
 <!-- handsoff-issue-1194 -->
 - #1194: Invoice NFT: batch status transition authz tests
+
+<!-- handsoff-issue-1246 -->
+- #1246: Reject zero-amount invoice submissions in invoice_nft
+
+<!-- handsoff-issue-1247 -->
+- #1247: Marketplace bid with amount equal to reserve should not be rejected
+
+<!-- handsoff-issue-1248 -->
+- #1248: Dispute resolution: reject resolution when deadline has already passed
