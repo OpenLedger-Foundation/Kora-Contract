@@ -1147,6 +1147,58 @@ mod tests {
         assert!(result.is_err());
     }
 
+    #[test]
+    fn test_duplicate_vote_rejected_and_tally_unchanged() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let contract_id = env.register_contract(None, GovernanceVotingContract);
+        let client = GovernanceVotingContractClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let access_control = Address::generate(&env);
+        let proposer = Address::generate(&env);
+        let voter = Address::generate(&env);
+
+        client.initialize(&admin, &access_control);
+        client.set_voting_weight(&admin, &voter, &250);
+
+        let proposal_id = client.create_proposal(
+            &proposer,
+            &String::from_str(&env, "Test"),
+            &String::from_str(&env, "Desc"),
+            &ProposalType::Financial,
+            &VotingMode::Standard,
+            &10,
+            &0,
+        );
+
+        // First vote succeeds
+        client.vote(&voter, &proposal_id, &VoteChoice::For, &0);
+
+        let proposal_after_first = client.get_proposal(&proposal_id).unwrap();
+        assert_eq!(proposal_after_first.votes_for, 250);
+        assert_eq!(proposal_after_first.votes_against, 0);
+        assert_eq!(proposal_after_first.votes_abstain, 0);
+
+        let record_after_first = client.get_vote_record(&proposal_id, &voter).unwrap();
+        assert_eq!(record_after_first.choice, VoteChoice::For);
+        assert_eq!(record_after_first.weight, 250);
+
+        // Second vote from the same address must fail with AlreadyVoted
+        let result = client.try_vote(&voter, &proposal_id, &VoteChoice::Against, &0);
+        assert_eq!(result, Err(Ok(GovernanceError::AlreadyVoted)));
+
+        // Tally and vote record must be unchanged
+        let proposal_after_second = client.get_proposal(&proposal_id).unwrap();
+        assert_eq!(proposal_after_second.votes_for, 250);
+        assert_eq!(proposal_after_second.votes_against, 0);
+        assert_eq!(proposal_after_second.votes_abstain, 0);
+
+        let record_after_second = client.get_vote_record(&proposal_id, &voter).unwrap();
+        assert_eq!(record_after_second.choice, VoteChoice::For);
+        assert_eq!(record_after_second.weight, 250);
+    }
+
     // ── Comprehensive Delegation Tests ───────────────────────────────────────
 
     #[test]
