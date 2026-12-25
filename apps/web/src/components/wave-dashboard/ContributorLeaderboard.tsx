@@ -10,22 +10,6 @@ interface ContributorLeaderboardProps {
   contributors: Contributor[];
 }
 
-// Visually hidden but still reachable by screen readers — the top-3 rank
-// cells render a medal emoji whose accessible name (e.g. "party popper" in
-// some screen readers) does not convey the actual rank number, so the real
-// number is kept in the DOM alongside it rather than only in the className.
-const visuallyHiddenStyle: React.CSSProperties = {
-  position: 'absolute',
-  width: '1px',
-  height: '1px',
-  padding: 0,
-  margin: '-1px',
-  overflow: 'hidden',
-  clip: 'rect(0, 0, 0, 0)',
-  whiteSpace: 'nowrap',
-  border: 0,
-};
-
 export const ContributorLeaderboard: React.FC<ContributorLeaderboardProps> = ({
   contributors,
 }) => {
@@ -37,27 +21,24 @@ export const ContributorLeaderboard: React.FC<ContributorLeaderboardProps> = ({
       <table className="leaderboard-table">
         <thead>
           <tr>
-            <th scope="col">Rank</th>
-            <th scope="col">Contributor</th>
-            <th scope="col">Total Issues</th>
-            <th scope="col">Completed</th>
-            <th scope="col">Total Points</th>
-            <th scope="col">Disbursed</th>
-            <th scope="col">Pending</th>
-            <th scope="col">Joined</th>
+            <th>Rank</th>
+            <th>Contributor</th>
+            <th>Total Issues</th>
+            <th>Completed</th>
+            <th>Total Points</th>
+            <th>Disbursed</th>
+            <th>Pending</th>
+            <th>Joined</th>
           </tr>
         </thead>
         <tbody>
           {contributors.map((contributor, index) => (
             <tr key={contributor.address} className={index < 3 ? `rank-${index + 1}` : ''}>
               <td className="rank">
-                {index < 3 && <span style={visuallyHiddenStyle}>{`Rank ${index + 1}`}</span>}
-                <span aria-hidden={index < 3 ? 'true' : undefined}>
-                  {index === 0 && '🥇'}
-                  {index === 1 && '🥈'}
-                  {index === 2 && '🥉'}
-                  {index > 2 && index + 1}
-                </span>
+                {index === 0 && '🥇'}
+                {index === 1 && '🥈'}
+                {index === 2 && '🥉'}
+                {index > 2 && index + 1}
               </td>
               <td className="contributor-name">
                 {contributor.githubUsername ? (

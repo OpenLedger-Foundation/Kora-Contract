@@ -19,7 +19,7 @@
 //! catches it and prints the reproducing input as hex; libFuzzer writes it to
 //! `fuzz/artifacts/`.
 
-pub mod input_gen;
+pub mod gen;
 pub mod harness;
 pub mod targets;
 

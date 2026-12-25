@@ -38,31 +38,6 @@ To prevent double-spend of payout rights across concurrent early settlement, rep
 
 ---
 
-## Repayment Lock Interleavings Under Pause (#1189)
-
-Fuzz coverage in `contracts/fuzz/` exercises `financing_pool` repayment paths
-(`repay`, `repay_partial`, `net_settle`) interleaved with pause toggles and
-concurrent lock acquisition. The invariant asserted after every interleaving is
-that **no `RepaymentLock(invoice_id)` remains set once the call returns** —
-whether the call succeeded, reverted on pause, or reverted on an already-held
-lock. A stuck lock would permanently brick the pool by blocking secondary
-market listing/buying and future repayments.
-
-Key properties verified:
-
-- **Pause during repay**: a paused pool rejects repayment with a typed pause
-  error and leaves no `RepaymentLock` behind (lock is acquired only after the
-  pause check, or released on the error path).
-- **Lock contention**: a second concurrent `repay`/`repay_partial` on the same
-  `invoice_id` fails closed with `Unauthorized` and does not clear or corrupt
-  the lock held by the in-flight call.
-- **Idempotent re-entry**: re-invoking repayment after a completed or reverted
-  attempt observes a clean lock state and behaves deterministically.
-- **Pause toggled between lock acquisition and release**: the lock is always
-  released on every exit path (success, pause revert, auth revert).
-
----
-
 ## Audit Matrix
 
 Each row records one cross-contract call site, whether it follows CEI ordering,
@@ -111,4 +86,136 @@ whether a reentrancy guard is present, and the fix applied (if any).
 | TR-2 | `do_emergency_withdraw` | token `transfer` | Token contract | ✅ Yes — reserve balance reduced before transfer | ✅ `ReentrancyGuard` | Safe | — |
 | TR-3 | `disburse_from_reserve` | token `transfer` | Token contract | ✅ Yes — `reserve_key` balance written before transfer | ✅ `ReentrancyGuard` | Safe | — |
 | TR-4 | `refund_fee` | token `transfer` (treasury→recipient) | Token contract | ✅ Yes — collected ledger decremented before transfer | None (marketplace-restricted path; single auth check) | Safe | — |
-| TR-5
+| TR-5 | `withdraw_batch` | token `transfer` (per entry) | Token contract | ✅ Yes — all-or-nothing checks pass before any transfer; per-entry ledger update before each transfer | ✅ `ReentrancyGuard` (batch-level) | Safe | — |
+| TR-6 | `claim_share` | token `transfer` | Token contract | ✅ Yes — `StakeholderClaim` key set before transfer | None (stakeholder-restricted) | ⚠️ No guard — see note | No guard added; CEI is sufficient here |
+
+> **TR-6 note:** `claim_share` has no `ReentrancyGuard`. The function is not
+> gated behind an admin key; any registered stakeholder can call it. However,
+> CEI is correctly observed (the claim record is written before the token
+> transfer), so an adversarial token cannot re-enter and double-claim. A guard
+> would provide defence-in-depth but is not strictly required. Tracked as a
+> follow-up hardening item.
+
+### `contracts/risk_registry/src/lib.rs`
+
+| # | Function | Call site | Callee | CEI order? | Guard present? | Assessment | Fix applied |
+|---|----------|-----------|--------|-----------|---------------|------------|-------------|
+| RR-1 | `add_verifier` | `token_client.transfer` (verifier→contract) | Token contract | ✅ Yes — transfer happens after all validation; verifier flag/stake written after transfer | None (token transfer is inbound; reentrancy window is benign) | Safe | — |
+| RR-2 | `remove_verifier` | `token_client.transfer` (contract→verifier) | Token contract | ⚠️ Partial — verifier flag and stake removed _before_ token transfer ✅; but `VerifierStatus::Removed` marker written _after_. The verifier flag removal is the effective guard. | None | Safe (flag removal before transfer is the CEI anchor) | Document flag-first ordering as the explicit CEI contract |
+| RR-3 | `finalize_verifier_removal` | `token_client.transfer` (contract→verifier) | Token contract | ✅ Yes — verifier flag, stake, and reputation removed before stake return | None | Safe | — |
+| RR-4 | `record_default` | (no cross-contract call — slashing is storage-only) | — | N/A | ✅ `ReentrancyGuard` | Safe | — |
+| RR-5 | `update_sme_score` | (no cross-contract call) | — | N/A | ✅ `ReentrancyGuard` | Safe | — |
+| RR-6 | `top_up_stake` | `token_client.transfer` (verifier→contract) | Token contract | ✅ Yes — current stake read, new stake value computed, then transfer, then storage write | None (inbound transfer; re-entrance benign) | ⚠️ Effects written _after_ interaction — see note | Added inline note; refactor tracked |
+
+> **RR-6 note:** `top_up_stake` reads the current stake, performs the token
+> transfer (interaction), then writes the new stake (effect). This is an
+> inbound transfer (attacker sends tokens _to_ the contract) so exploitation
+> requires the attacker to control the staking token, which requires admin
+> approval. The risk is low but the ordering violates the CEI principle. A
+> regression test `test_top_up_stake_cei_ordering` documents the current
+> behaviour and will catch any future refactor that accidentally enables
+> re-entrance.
+
+### `contracts/invoice_nft/src/lib.rs`
+
+| # | Function | Call site | Callee | CEI order? | Guard present? | Assessment | Fix applied |
+|---|----------|-----------|--------|-----------|---------------|------------|-------------|
+| NFT-1 | `mint_invoice` | `rr.try_get_sme_profile` (read) | `risk_registry` | N/A — read before any state change | ✅ `ReentrancyGuard` | Safe | — |
+| NFT-2 | `refresh_risk_score` | `rr.try_get_sme_profile` (read) | `risk_registry` | N/A — read before state write | ✅ `ReentrancyGuard` | Safe | — |
+| NFT-3 | `set_listed` / `set_funded` / `set_repaid` / `set_defaulted` | No external token transfers; these _are_ called _by_ marketplace/pool | `access_control` (pause check only) | ✅ Yes | ✅ `ReentrancyGuard` on write transitions | Safe | — |
+
+### `contracts/access_control/src/lib.rs`
+
+| # | Function | Call site | Callee | CEI order? | Guard present? | Assessment |
+|---|----------|-----------|--------|-----------|---------------|------------|
+| AC-1 | `pause` / `unpause` | No token transfers; storage-only | — | N/A | ✅ `ReentrancyGuard` | Safe |
+| AC-2 | `execute_action` | No token transfers | — | N/A | None needed | Safe |
+| AC-3 | `execute_treasury_action` (in treasury, routed from AC) | token transfers inside treasury | Token contract | ✅ Handled inside treasury | ✅ Treasury's own guard | Safe |
+
+---
+
+## Indirect Reentrancy via Callback Patterns
+
+Soroban does not support unsolicited callbacks (contracts are passive), but the
+following indirect patterns were considered:
+
+1. **Whitelisted token with a malicious `transfer` hook** — A token contract
+   could call back into a Kora contract during a `transfer`. All Kora contracts
+   that make outbound token transfers either (a) hold a `RepaymentLock` /
+   `ReentrancyGuard` that would reject the re-entrant call, or (b) have already
+   completed all state writes before the transfer (CEI). Neither path allows
+   double-spending or state corruption.
+
+2. **`treasury.collect_fee` called during `distribute_yield`** — Treasury's
+   `collect_fee` only adds to an accounting counter; it holds no lock. A
+   re-entrant call would simply double-count fees in the ledger (an
+   over-reporting issue, not a fund loss). The actual token balance limits the
+   real payout. No fix required; documented here for completeness.
+
+3. **`risk_registry.record_default` called during `mark_default`** — The
+   `record_default` call in `mark_default` is best-effort (`try_` variant) and
+   happens after the pool is fully closed. Even if `record_default` itself
+   called back into `financing_pool`, the pool's `PoolAlreadyClosed` check would
+   block any further state change.
+
+---
+
+## Summary of Findings
+
+| Severity | Count | Status |
+|----------|-------|--------|
+| High (prior, now fixed) | 2 (FP-02, FP-03) | ✅ Fixed in prior audit |
+| Medium — CEI deviation (RR-6 `top_up_stake`) | 1 | ⚠️ Documented; low exploitability — regression test added |
+| Low — no guard on `claim_share` (TR-6) | 1 | ⚠️ Documented; CEI is correct — follow-up hardening |
+| Safe (no action needed) | All others | ✅ |
+
+No new High or Critical findings were identified in this audit pass.
+
+---
+
+## CI Guard
+
+The `reentrancy-audit-gate` job in `.github/workflows/ci.yml` runs
+`scripts/check_reentrancy_audit.sh` on every push and PR. It enforces:
+
+1. `docs/REENTRANCY_AUDIT.md` has ≥ 27 matrix rows — wholesale deletions are caught.
+2. `contracts/tests/reentrancy_cei_regression.rs` has ≥ 20 `#[test]` functions.
+3. The two open-item regression tests (TR-6 `claim_share`, RR-6 `top_up_stake`) are present.
+4. All six guarded contracts still reference their expected guard type:
+   - `financing_pool` → `RepaymentLock`
+   - `marketplace`, `treasury`, `risk_registry`, `invoice_nft`, `access_control` → `ReentrancyGuard`
+5. Heuristic token-transfer scan: new `.transfer(` call sites not in the allowlist emit a warning and require manual review.
+6. `contracts/shared/src/reentrancy.rs` still defines `ReentrancyGuard` and `acquire_guard`.
+
+**Adding a new cross-contract call site:**
+
+1. Add a row to this document's audit matrix.
+2. Add a regression test in `contracts/tests/reentrancy_cei_regression.rs`.
+3. If the site is intentionally guard-free (documented + CEI correct), add an entry to `REENTRANCY_ALLOWLIST` in `scripts/check_reentrancy_audit.sh` with a one-line justification.
+
+The old ad-hoc CI snippets below are superseded by the script above.
+
+```yaml
+# Legacy snippet — now covered by scripts/check_reentrancy_audit.sh
+- name: Enforce single KoraError enum
+  run: |
+    count=$(git grep -c 'pub enum KoraError' contracts/shared/src/errors.rs)
+    if [ "$count" != "1" ]; then
+      echo "ERROR: multiple KoraError enums detected in errors.rs"
+      exit 1
+    fi
+```
+
+---
+
+## How to extend this document
+
+When adding a new cross-contract call site:
+
+1. Add a row to the relevant contract section above.
+2. Confirm CEI ordering: all state writes must precede the call.
+3. Confirm guard presence: a `ReentrancyGuard` or `RepaymentLock` is present
+   when the function is callable by non-admin addresses.
+4. Add a regression test in `contracts/tests/reentrancy_cei_regression.rs`
+   (see that file for the naming convention).
+5. Update the CI brace-balance guard if adding a new source file.

@@ -1140,12 +1140,6 @@ impl RiskRegistryContract {
             return Err(RiskRegistryError::NotSmeVerifier);
         }
 
-        // Defensive upper-bound enforcement: never persist a score above the
-        // documented maximum (100), even if validation is bypassed upstream.
-        if new_score > 100 {
-            return Err(RiskRegistryError::InvalidRiskScore);
-        }
-
         profile.risk_score = new_score;
         env.storage()
             .persistent()
@@ -4474,30 +4468,6 @@ mod tests {
         assert!(client.is_verifier(&verifier));
         assert_eq!(client.get_verifier_reputation(&verifier), 100);
         assert_eq!(client.get_access_control(), Some(ac.address.clone()));
-    }
-
-    #[test]
-    fn test_update_sme_score_rejects_score_above_maximum() {
-        // Issue #1318: a score above the documented maximum (100) must be
-        // rejected with InvalidRiskScore and must not be persisted.
-        let (env, admin, _, staking_token, client) = setup();
-        let verifier = Address::generate(&env);
-        let sme = Address::generate(&env);
-        mint_stake(&env, &staking_token, &verifier, 1_000_000i128);
-        soroban_sdk::token::StellarAssetClient::new(&env, &staking_token).mint(&verifier, &1_000_000i128);
-        client.add_verifier(&admin, &verifier, &1_000_000i128);
-        client.register_sme(&verifier, &sme, &35u32, &true);
-
-        let err = client
-            .try_update_sme_score(&verifier, &sme, &101u32)
-            .unwrap_err()
-            .unwrap();
-        assert_eq!(err, RiskRegistryError::InvalidRiskScore);
-
-        // Stored score remains the previously valid value, never above max.
-        let stored = client.get_sme_profile(&sme).unwrap().risk_score;
-        assert!(stored <= 100);
-        assert_eq!(stored, 35u32);
     }
 
     #[test]

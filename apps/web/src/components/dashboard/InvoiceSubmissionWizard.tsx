@@ -1,10 +1,3 @@
-Looking at the current file content, there is no invoice list, sort, or filter derivation in `InvoiceSubmissionWizard.tsx` — the component is a multi-step wizard for submitting a single invoice (details → upload → review → mint → confirmation). There is no `invoices` array, no sort/filter state, and no `DataTable` usage in this file.
-
-The only derived value in the component body is `hashMismatch`, which is a trivial boolean expression (not a sort/filter pipeline). `useMemo` is already imported and used for `webCryptoAvailable`.
-
-Since the step asks me to wrap an inline sorted/filtered invoice list derivation in `useMemo`, but no such derivation exists in the current content, I cannot fabricate one without changing rendered output or adding new functionality. The safest correct action is to return the file unchanged, preserving all existing functionality.
-
-```tsx
 /**
  * SME Invoice Submission Wizard Component (#772)
  * Multi-step guided wizard for submitting invoices, uploading docs to IPFS, and minting on-chain.
@@ -44,13 +37,6 @@ function demoDocumentBytes(): Uint8Array {
   );
 }
 
-/**
- * Encoded once at module load (#1364). Re-encoding the demo document on every
- * render ran a fresh TextEncoder pass per keystroke in the details form for a
- * byte blob whose contents never change.
- */
-const DEMO_DOCUMENT_BYTES: Uint8Array = demoDocumentBytes();
-
 const IDLE_DOCUMENT: DocumentUpload = {
   fileName: '',
   fileSizeBytes: 0,
@@ -82,42 +68,7 @@ export const InvoiceSubmissionWizard: React.FC = () => {
   const [hashVerified, setHashVerified] = useState<boolean | null>(null);
   const [webCryptoSupported, setWebCryptoSupported] = useState(true);
 
-const [validationErrors, setValidationErrors] = useState<InvoiceValidationError[]>([]);
-
-  /**
-   * Maps a validation error to the id of the form field it belongs to so the
-   * input can reference the rendered error message via aria-describedby (#1311).
-   */
-  const fieldIdForError = (err: InvoiceValidationError): string | null => {
-    const field = (err as InvoiceValidationError & { field?: string }).field;
-    switch (field) {
-      case 'debtorName':
-        return 'invoice-debtor-name';
-      case 'debtorHash':
-        return 'invoice-debtor-hash';
-      case 'amount':
-        return 'invoice-amount';
-      case 'dueDateTimestamp':
-        return 'invoice-due-date';
-      case 'description':
-        return 'invoice-description';
-      default:
-        return null;
-    }
-  };
-
-  const errorIdForField = (fieldId: string): string | null => {
-    const match = validationErrors.find((err) => fieldIdForError(err) === fieldId);
-    return match ? `${fieldId}-error` : null;
-  };
-
-  const fieldErrorProps = (fieldId: string) => {
-    const errorId = errorIdForField(fieldId);
-    return {
-      'aria-invalid': errorId ? ('true' as const) : undefined,
-      'aria-describedby': errorId ?? undefined,
-    };
-  };
+  const [validationErrors, setValidationErrors] = useState<InvoiceValidationError[]>([]);
   const [mintResult, setMintResult] = useState<MintResult | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -182,22 +133,6 @@ const [validationErrors, setValidationErrors] = useState<InvoiceValidationError[
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [document]);
 
-  /**
-   * Derived validation list (#1364): memoized on (step, details) so a keystroke
-   * recomputes validation only when the details object itself changed, and
-   * unrelated re-renders (upload progress ticks, mint-result updates) reuse the
-   * previously computed list instead of re-running the full validation pass.
-   */
-  const validationErrors = useMemo<InvoiceValidationError[]>(
-    () => (step === 'details' ? InvoiceWizardService.validateInvoiceDetails(details) : []),
-    [step, details],
-  );
-
-  const roundedProgress = useMemo(
-    () => Math.min(100, Math.round(document.progress ?? 0)),
-    [document.progress],
-  );
-
   const hashMismatch =
     hashVerified === false && document.status === 'pinned' && !!document.metadataSha256Hex;
 
@@ -255,7 +190,7 @@ const [validationErrors, setValidationErrors] = useState<InvoiceValidationError[
   };
 
   const handleDocumentUpload = async (file: { name: string; size: number }) => {
-    const content = DEMO_DOCUMENT_BYTES;
+    const content = demoDocumentBytes();
     // Demo bytes are PDF-shaped and the simulate button always pins a .pdf.
     const contentType = 'application/pdf';
     setLastSelection({ fileName: file.name, fileSizeBytes: file.size, content, contentType });
@@ -297,9 +232,12 @@ const [validationErrors, setValidationErrors] = useState<InvoiceValidationError[
 
   const handleNextStep = () => {
     if (step === 'details') {
-      if (validationErrors.length > 0) {
+      const errors = InvoiceWizardService.validateInvoiceDetails(details);
+      if (errors.length > 0) {
+        setValidationErrors(errors);
         return;
       }
+      setValidationErrors([]);
       setStep('upload');
     } else if (step === 'upload') {
       if (document.status !== 'pinned' || !document.ipfsCid) {
@@ -350,6 +288,8 @@ const [validationErrors, setValidationErrors] = useState<InvoiceValidationError[
     }
   };
 
+  const roundedProgress = Math.min(100, Math.round(document.progress ?? 0));
+
   return (
     <KillSwitchGate flagName="fractionalization">
     <div className="bg-white rounded-xl shadow-lg p-6 max-w-2xl mx-auto border border-gray-100">
@@ -386,68 +326,42 @@ const [validationErrors, setValidationErrors] = useState<InvoiceValidationError[
       {step === 'details' && (
         <div className="space-y-4">
           <div>
-            <label
-              htmlFor="invoice-debtor-name"
-              className="block text-sm font-medium text-gray-700 mb-1"
-            >
-              Debtor Name
-            </label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Debtor Name</label>
             <input
-              id="invoice-debtor-name"
               type="text"
               className="w-full border rounded-lg p-2 text-sm"
               value={details.debtorName}
               onChange={(e) => setDetails({ ...details, debtorName: e.target.value })}
               placeholder="e.g. AcroCorp Supplies"
-              {...fieldErrorProps('invoice-debtor-name')}
             />
           </div>
 
           <div>
-            <label
-              htmlFor="invoice-debtor-hash"
-              className="block text-sm font-medium text-gray-700 mb-1"
-            >
-              Debtor Hash / Identifier
-            </label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Debtor Hash / Identifier</label>
             <input
-              id="invoice-debtor-hash"
               type="text"
               className="w-full border rounded-lg p-2 text-sm font-mono"
               value={details.debtorHash}
               onChange={(e) => setDetails({ ...details, debtorHash: e.target.value })}
               placeholder="0x89aef78c90b..."
-              {...fieldErrorProps('invoice-debtor-hash')}
             />
           </div>
 
           <div>
-            <label
-              htmlFor="invoice-amount"
-              className="block text-sm font-medium text-gray-700 mb-1"
-            >
-              Invoice Amount (Stroops / Base Units)
-            </label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Invoice Amount (Stroops / Base Units)</label>
             <input
-              id="invoice-amount"
               type="number"
               className="w-full border rounded-lg p-2 text-sm"
               value={details.amount.toString()}
               onChange={(e) => setDetails({ ...details, amount: BigInt(e.target.value || 0) })}
-              {...fieldErrorProps('invoice-amount')}
             />
           </div>
 
           {validationErrors.length > 0 && (
             <div className="bg-red-50 text-red-700 p-3 rounded-lg text-xs space-y-1">
-              {validationErrors.map((err, i) => {
-                const fieldId = fieldIdForError(err);
-                return (
-                  <p key={i} id={fieldId ? `${fieldId}-error` : undefined}>
-                    • {err.message}
-                  </p>
-                );
-              })}
+              {validationErrors.map((err, i) => (
+                <p key={i}>• {err.message}</p>
+              ))}
             </div>
           )}
 
@@ -469,25 +383,16 @@ const [validationErrors, setValidationErrors] = useState<InvoiceValidationError[
           </p>
 
           <div className="border-2 border-dashed border-gray-300 p-6 text-center rounded-lg space-y-3">
-            <label htmlFor="invoice-document-upload" className="sr-only">
-              Supporting document
-            </label>
             <input
-              id="invoice-document-upload"
               type="file"
               accept={ACCEPTED_DOCUMENT_TYPES}
               disabled={document.status === 'uploading'}
               onChange={(e) => void handleRealFileSelected(e.target.files)}
               className="text-sm"
-              aria-label="Supporting document"
-              aria-describedby={
-                document.status === 'error' ? 'invoice-document-upload-error' : undefined
-              }
-              aria-invalid={document.status === 'error' ? 'true' : undefined}
             />
             <div>
               <button
-                onClick={() => void handleDocumentUpload({ name: 'invoice_receipt.pdf', size: DEMO_DOCUMENT_BYTES.byteLength })}
+                onClick={() => void handleDocumentUpload({ name: 'invoice_receipt.pdf', size: demoDocumentBytes().byteLength })}
                 disabled={document.status === 'uploading'}
                 className="bg-gray-100 hover:bg-gray-200 text-gray-800 font-medium px-4 py-2 rounded-lg text-sm disabled:opacity-50"
               >
@@ -527,7 +432,7 @@ const [validationErrors, setValidationErrors] = useState<InvoiceValidationError[
           )}
           {document.status === 'error' && (
             <div className="bg-red-50 border border-red-200 text-red-700 p-3 rounded-lg text-xs space-y-2">
-              <p id="invoice-document-upload-error">Upload Error: {document.errorMessage}</p>
+              <p>Upload Error: {document.errorMessage}</p>
               {lastSelection && (
                 <button
                   onClick={() => void handleRetryPinning()}

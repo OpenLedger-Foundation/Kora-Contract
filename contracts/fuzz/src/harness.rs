@@ -7,8 +7,6 @@
 //! so auth-gated entry points have a real chance of hitting the authorised path
 //! instead of always failing the `require_auth` check.
 
-use std::panic::{catch_unwind, UnwindSafe};
-
 use soroban_sdk::testutils::{Address as _, EnvTestConfig, Ledger, LedgerInfo};
 use soroban_sdk::{token::StellarAssetClient, Address, Env};
 
@@ -23,37 +21,6 @@ use kora_treasury::{TreasuryContract, TreasuryContractClient};
 
 pub mod dispute;
 pub mod pool;
-
-/// Invoke a fuzz target, capturing any panic and re-raising it with the target
-/// name and a hex dump of the failing input so failures are reproducible.
-///
-/// Target signatures and the corpus format are unchanged: callers simply wrap
-/// their existing invocation in this helper.
-pub fn run_target(name: &str, input: &[u8], f: impl FnOnce(&[u8]) + UnwindSafe) {
-    let result = catch_unwind(|| f(input));
-    if let Err(payload) = result {
-        let message = if let Some(s) = payload.downcast_ref::<&str>() {
-            (*s).to_string()
-        } else if let Some(s) = payload.downcast_ref::<String>() {
-            s.clone()
-        } else {
-            "<non-string panic payload>".to_string()
-        };
-        let hex = hex_encode(input);
-        panic!(
-            "fuzz target `{name}` panicked: {message}\ninput ({} bytes): {hex}",
-            input.len()
-        );
-    }
-}
-
-fn hex_encode(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        out.push_str(&format!("{b:02x}"));
-    }
-    out
-}
 
 pub struct Protocol<'a> {
     pub env: Env,
@@ -184,17 +151,6 @@ impl<'a> Protocol<'a> {
     /// Resolve an actor-selector byte to one of the known addresses.
     pub fn actor(&self, sel: u8) -> Address {
         return self.actors[sel as usize % self.actors.len()].clone();
-    }
-
-    /// Run the dispute harness against a freshly deployed protocol and panic
-    /// with the failing call name and contract error code if it fails.
-    pub fn run_dispute(&self, input: &[u8]) {
-        if let Err(err) = dispute::run(self, input) {
-            panic!(
-                "dispute harness failed in call `{}` with contract error code {}",
-                err.call, err.error_code
-            );
-        }
     }
 
     /// Mint an invoice owned by `sme` and return its id, so listing/funding

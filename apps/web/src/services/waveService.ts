@@ -17,19 +17,9 @@ export const GITHUB_REPO = process.env.GITHUB_REPO || 'OpenLedger-Foundation/Kor
 const INDEXER_API_BASE = process.env.INDEXER_API_BASE || 'https://api.kora.finance';
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
 
-// Short-lived cache for the contributor leaderboard so tab switches reuse data.
-const LEADERBOARD_CACHE_TTL_MS = 60_000;
-
-interface LeaderboardCacheEntry {
-  data: Contributor[];
-  timestamp: number;
-}
-
 export class WaveService {
   private etag: string | null = null;
   private cachedIssues: WaveIssue[] | null = null;
-  private leaderboardCache: LeaderboardCacheEntry | null = null;
-  private leaderboardInFlight: Promise<Contributor[]> | null = null;
 
   /**
    * Build GitHub issues URL
@@ -265,59 +255,75 @@ export class WaveService {
   /**
    * Aggregate contributor statistics
    */
-  async fetchContributorLeaderboard(options?: { forceRefresh?: boolean }): Promise<Contributor[]> {
-    const forceRefresh = options?.forceRefresh ?? false;
-    const now = Date.now();
-
-    if (
-      !forceRefresh &&
-      this.leaderboardCache &&
-      now - this.leaderboardCache.timestamp < LEADERBOARD_CACHE_TTL_MS
-    ) {
-      return this.leaderboardCache.data;
-    }
-
-    if (!forceRefresh && this.leaderboardInFlight) {
-      return this.leaderboardInFlight;
-    }
-
-    const request = this.fetchContributorLeaderboardFromSource()
-      .then((data) => {
-        this.leaderboardCache = { data, timestamp: Date.now() };
-        return data;
-      })
-      .finally(() => {
-        if (this.leaderboardInFlight === request) {
-          this.leaderboardInFlight = null;
-        }
-      });
-
-    this.leaderboardInFlight = request;
-    return request;
-  }
-
-  private async fetchContributorLeaderboardFromSource(): Promise<Contributor[]> {
+  async fetchContributors(): Promise<Contributor[]> {
     const issues = await this.fetchWaveIssuesWithDisbursements();
     const contributorMap = new Map<string, Contributor>();
 
     issues.forEach((issue) => {
       if (!issue.claimedBy) return;
+
       const existing = contributorMap.get(issue.claimedBy);
-      const points = issue.status === WaveIssueStatus.COMPLETED ? issue.pointValue : 0;
-      if (existing) {
-        existing.totalPoints += points;
-        existing.completedIssues += issue.status === WaveIssueStatus.COMPLETED ? 1 : 0;
-        existing.issuesClaimed += 1;
-      } else {
+      if (!existing) {
         contributorMap.set(issue.claimedBy, {
-          username: issue.claimedBy,
-          totalPoints: points,
+          address: issue.claimedBy,
+          githubUsername: issue.claimedBy,
+          totalIssues: 1,
           completedIssues: issue.status === WaveIssueStatus.COMPLETED ? 1 : 0,
-          issuesClaimed: 1,
-        } as Contributor);
+          totalPoints: issue.status === WaveIssueStatus.COMPLETED ? issue.pointValue : 0,
+          totalPayout: issue.payoutStatus === PayoutStatus.DISBURSED ? issue.pointValue : 0,
+          pendingPayout:
+            issue.status === WaveIssueStatus.COMPLETED &&
+            issue.payoutStatus !== PayoutStatus.DISBURSED
+              ? issue.pointValue
+              : 0,
+          joinedAt: issue.claimedAt!,
+        });
+      } else {
+        existing.totalIssues += 1;
+        if (issue.status === WaveIssueStatus.COMPLETED) {
+          existing.completedIssues += 1;
+          existing.totalPoints += issue.pointValue;
+        }
+        if (issue.payoutStatus === PayoutStatus.DISBURSED) {
+          existing.totalPayout += issue.pointValue;
+        }
+        if (
+          issue.status === WaveIssueStatus.COMPLETED &&
+          issue.payoutStatus !== PayoutStatus.DISBURSED
+        ) {
+          existing.pendingPayout += issue.pointValue;
+        }
       }
     });
 
     return Array.from(contributorMap.values()).sort((a, b) => b.totalPoints - a.totalPoints);
   }
+
+  /**
+   * Calculate Wave statistics
+   */
+  async fetchWaveStats(): Promise<WaveStats> {
+    const [issues, contributors] = await Promise.all([
+      this.fetchWaveIssuesWithDisbursements(),
+      this.fetchContributors(),
+    ]);
+
+    return {
+      totalIssues: issues.length,
+      openIssues: issues.filter((i) => i.status === WaveIssueStatus.OPEN).length,
+      claimedIssues: issues.filter((i) =>
+        [WaveIssueStatus.CLAIMED, WaveIssueStatus.IN_PROGRESS].includes(i.status)
+      ).length,
+      completedIssues: issues.filter((i) => i.status === WaveIssueStatus.COMPLETED).length,
+      totalPointsAllocated: issues
+        .filter((i) => i.status === WaveIssueStatus.COMPLETED)
+        .reduce((sum, i) => sum + i.pointValue, 0),
+      totalDisbursed: issues
+        .filter((i) => i.payoutStatus === PayoutStatus.DISBURSED)
+        .reduce((sum, i) => sum + i.pointValue, 0),
+      activeContributors: contributors.length,
+    };
+  }
 }
+
+export const waveService = new WaveService();

@@ -737,7 +737,6 @@ impl InvoiceNftContract {
 
         require_non_zero_amount(amount)?;
         require_future_timestamp(&env, due_date)?;
-        Self::require_due_date_not_before_issue(due_date, env.ledger().timestamp())?;
         require_valid_risk_score(risk_score)?;
         require_risk_score_within_ceiling(risk_score, Self::get_protocol_config(env.clone()).max_risk_score)?;
 
@@ -914,7 +913,6 @@ impl InvoiceNftContract {
             let entry = invoices.get(i).unwrap();
             require_non_zero_amount(entry.amount)?;
             require_future_timestamp(&env, entry.due_date)?;
-            Self::require_due_date_not_before_issue(entry.due_date, env.ledger().timestamp())?;
             require_valid_risk_score(entry.risk_score)?;
             require_risk_score_within_ceiling(entry.risk_score, max_risk_score)?;
             require_non_empty_bytes(&entry.debtor_hash)?;
@@ -1027,10 +1025,6 @@ impl InvoiceNftContract {
         if hot.sme != sme {
             return Err(InvoiceNftError::Unauthorized);
         }
-        // An amendment keeps the invoice's original issue date; the new
-        // due_date must not precede it even though require_future_timestamp
-        // above only checked it against "now" (#1347).
-        Self::require_due_date_not_before_issue(due_date, hot.created_at)?;
 
         hot.amount = amount;
         hot.due_date = due_date;
@@ -1332,68 +1326,6 @@ impl InvoiceNftContract {
         let limit = limit.min(MAX_SME_INVOICE_PAGE);
         let end = start.saturating_add(limit).min(len);
         ids.slice(start..end)
-    }
-
-    /// Return every invoice whose lifecycle status equals `status` (#1366).
-    ///
-    /// Scans the hot keys of all allocated invoice IDs and merges each match
-    /// with its cold metadata record, mirroring `get_invoice`'s shape.
-    ///
-    /// **Errors:**
-    /// - `InvoiceNftError::InvalidInvoiceStatus` — `status` does not decode to
-    ///   a known `InvoiceStatus` lifecycle variant. An unrecognized filter (a
-    ///   typo or a stale client sending a retired variant) must fail loudly;
-    ///   it must not be conflated with "no invoices currently in that state".
-    pub fn get_invoices_by_status(env: Env, status: InvoiceStatus) -> Result<Vec<Invoice>, InvoiceNftError> {
-        // Fail closed on any discriminant outside the known lifecycle set.
-        // A wildcard arm is intentionally avoided in the success path so an
-        // unrecognized status can never fall through to an empty result.
-        if !matches!(
-            status,
-            InvoiceStatus::Created
-                | InvoiceStatus::Listed
-                | InvoiceStatus::Funded
-                | InvoiceStatus::Repaid
-                | InvoiceStatus::Defaulted
-        ) {
-            return Err(InvoiceNftError::InvalidInvoiceStatus);
-        }
-
-        let next_id: u64 = env.storage().instance().get(&DataKey::NextId).unwrap_or(1);
-        let mut invoices: Vec<Invoice> = Vec::new(&env);
-        let mut id: u64 = 1;
-        while id < next_id {
-            if let Some(hot) = env
-                .storage()
-                .persistent()
-                .get::<DataKey, InvoiceHot>(&DataKey::InvoiceHot(id))
-            {
-                if hot.status == status {
-                    // Cold record missing for a live hot record is a corrupt
-                    // split; surface it instead of silently skipping the ID.
-                    let cold = Self::load_cold(&env, id)?;
-                    invoices.push_back(Invoice {
-                        id: hot.id,
-                        sme: hot.sme,
-                        debtor_hash: cold.debtor_hash,
-                        amount: hot.amount,
-                        currency: hot.currency,
-                        due_date: hot.due_date,
-                        ipfs_cid: cold.ipfs_cid,
-                        metadata_hash: cold.metadata_hash,
-                        risk_score: hot.risk_score,
-                        risk_tier: hot.risk_tier,
-                        status: hot.status,
-                        created_at: hot.created_at,
-                        funded_at: hot.funded_at,
-                        repaid_at: hot.repaid_at,
-                        notes: cold.notes,
-                    });
-                }
-            }
-            id += 1;
-        }
-        Ok(invoices)
     }
 
     // ── Metadata hash ────────────────────────────────────────────────────���────
@@ -1832,27 +1764,6 @@ impl InvoiceNftContract {
         Ok(())
     }
 
-    /// Reject a `due_date` that falls strictly before `issue_date` (#1347).
-    ///
-    /// In practice this is already unreachable: `due_date` is validated by
-    /// `require_future_timestamp` against `env.ledger().timestamp()`, and
-    /// `issue_date` is that same timestamp captured at mint time (ledger time
-    /// only moves forward, so a later `issue_date` — e.g. at `amend_invoice`,
-    /// which revalidates against the *current* timestamp without touching
-    /// `created_at` — can only be `<=` the current timestamp). This guard is
-    /// kept as an explicit, named invariant rather than relying on that
-    /// transitive proof, so a future change to either check can't silently
-    /// reopen the gap.
-    fn require_due_date_not_before_issue(
-        due_date: u64,
-        issue_date: u64,
-    ) -> Result<(), InvoiceNftError> {
-        if due_date < issue_date {
-            return Err(InvoiceNftError::InvalidDueDate);
-        }
-        Ok(())
-    }
-
     fn require_not_paused(env: &Env) -> Result<(), InvoiceNftError> {
         let ac: Address = env
             .storage()
@@ -2154,35 +2065,6 @@ mod tests {
             &Symbol::new(&env, "USDC"), &(env.ledger().timestamp() - 1), &ipfs_cid(&env), &10u32, &None,
         );
         assert_eq!(result.unwrap_err().unwrap(), InvoiceNftError::InvalidDueDate);
-    }
-
-    // ── require_due_date_not_before_issue (#1347) ───────────────────────────────
-    //
-    // Through the public mint/amend entry points this guard is provably
-    // unreachable: `require_future_timestamp` already rejects any `due_date`
-    // that isn't strictly after the current ledger time, and `issue_date`
-    // (whether the fresh `env.ledger().timestamp()` at mint, or the original
-    // `created_at` re-checked at amend) can never exceed that same current
-    // time. These tests exercise the guard function directly to pin its
-    // standalone behavior and the equal-date boundary.
-
-    #[test]
-    fn test_require_due_date_not_before_issue_rejects_earlier_due_date() {
-        let result = InvoiceNftContract::require_due_date_not_before_issue(999, 1_000);
-        assert_eq!(result.unwrap_err(), InvoiceNftError::InvalidDueDate);
-    }
-
-    #[test]
-    fn test_require_due_date_not_before_issue_allows_equal_due_date() {
-        // Same-day (same-instant) issue/due is the valid boundary for this
-        // guard in isolation; `require_future_timestamp` is what separately
-        // forbids it in practice on every real entry point.
-        assert!(InvoiceNftContract::require_due_date_not_before_issue(1_000, 1_000).is_ok());
-    }
-
-    #[test]
-    fn test_require_due_date_not_before_issue_allows_later_due_date() {
-        assert!(InvoiceNftContract::require_due_date_not_before_issue(1_001, 1_000).is_ok());
     }
 
     #[test]

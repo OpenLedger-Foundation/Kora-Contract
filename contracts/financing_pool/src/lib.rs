@@ -2518,55 +2518,6 @@ impl FinancingPoolContract {
             .ok_or(FinancingPoolError::PoolNotFound)
     }
 
-    /// Withdraw an investor's position from a pool.
-    ///
-    /// **Errors:**
-    /// - `FinancingPoolError::ProtocolPaused` — Protocol is paused.
-    /// - `FinancingPoolError::Unauthorized` — Caller is not the position owner.
-    /// - `FinancingPoolError::InvalidAmount` — Position balance is insufficient.
-    pub fn withdraw(
-        env: Env,
-        investor: Address,
-        invoice_id: u64,
-    ) -> Result<i128, FinancingPoolError> {
-        investor.require_auth();
-        Self::require_not_paused(&env)?;
-
-        let positions: Map<Address, Position> = env
-            .storage()
-            .persistent()
-            .get(&DataKey::Positions(invoice_id))
-            .unwrap_or_else(|| Map::new(&env));
-
-        let position = positions
-            .get(investor.clone())
-            .ok_or(FinancingPoolError::Unauthorized)?;
-
-        if position.contributed <= 0 {
-            return Err(FinancingPoolError::InvalidAmount);
-        }
-
-        let pool: Pool = env
-            .storage()
-            .persistent()
-            .get(&DataKey::Pool(invoice_id))
-            .ok_or(FinancingPoolError::PoolNotFound)?;
-
-        let token_client = token::Client::new(&env, &pool.token);
-        let balance = token_client.balance(&env.current_contract_address());
-        if balance < position.contributed {
-            return Err(FinancingPoolError::InvalidAmount);
-        }
-
-        token_client.transfer(
-            &env.current_contract_address(),
-            &investor,
-            &position.contributed,
-        );
-
-        Ok(position.contributed)
-    }
-
     /// Retrieve all investor positions for an invoice as a flat list.
     ///
     /// **Parameters:**
@@ -4412,65 +4363,6 @@ mod share_tests {
         assert!(client.try_repay_partial(&payer, &1u64, &token, &5_000_000_000i128).is_ok());
         let pool = client.get_pool(&1u64);
         assert_eq!(pool.repaid_amount, 5_000_000_000i128);
-    }
-
-    #[test]
-    fn test_withdraw_insufficient_balance_returns_invalid_amount() {
-        let (env, admin, _nft, _treasury, _ac, client) = setup();
-        let token_admin = Address::generate(&env);
-        let token = env.register_stellar_asset_contract_v2(token_admin).address();
-        seed_pool_with_token(&env, &client.address, 1u64, 10_000_000_000i128, token.clone());
-        let investor = Address::generate(&env);
-        client.record_position(&admin, &1u64, &investor, &10_000_000_000i128, &10_000_000_000i128);
-
-        // Contract holds no tokens, so the balance check must fail distinctly.
-        let result = client.try_withdraw(&investor, &1u64);
-        assert_eq!(result.unwrap_err().unwrap(), FinancingPoolError::InvalidAmount);
-    }
-
-    #[test]
-    fn test_withdraw_unauthorized_caller_returns_unauthorized() {
-        let (env, admin, _nft, _treasury, _ac, client) = setup();
-        let token_admin = Address::generate(&env);
-        let token = env.register_stellar_asset_contract_v2(token_admin).address();
-        seed_pool_with_token(&env, &client.address, 1u64, 10_000_000_000i128, token.clone());
-        let investor = Address::generate(&env);
-        client.record_position(&admin, &1u64, &investor, &10_000_000_000i128, &10_000_000_000i128);
-
-        let stranger = Address::generate(&env);
-        let result = client.try_withdraw(&stranger, &1u64);
-        assert_eq!(result.unwrap_err().unwrap(), FinancingPoolError::Unauthorized);
-    }
-
-    #[test]
-    fn test_withdraw_paused_pool_returns_protocol_paused() {
-        let (env, admin, _nft, _treasury, _ac, client) = setup();
-        let token_admin = Address::generate(&env);
-        let token = env.register_stellar_asset_contract_v2(token_admin).address();
-        seed_pool_with_token(&env, &client.address, 1u64, 10_000_000_000i128, token.clone());
-        let investor = Address::generate(&env);
-        client.record_position(&admin, &1u64, &investor, &10_000_000_000i128, &10_000_000_000i128);
-
-        client.pause(&admin);
-        let result = client.try_withdraw(&investor, &1u64);
-        assert_eq!(result.unwrap_err().unwrap(), FinancingPoolError::ProtocolPaused);
-    }
-
-    #[test]
-    fn test_withdraw_success_path() {
-        let (env, admin, _nft, _treasury, _ac, client) = setup();
-        let token_admin = Address::generate(&env);
-        let token = env.register_stellar_asset_contract_v2(token_admin).address();
-        seed_pool_with_token(&env, &client.address, 1u64, 10_000_000_000i128, token.clone());
-        let investor = Address::generate(&env);
-        client.record_position(&admin, &1u64, &investor, &10_000_000_000i128, &10_000_000_000i128);
-
-        // Fund the contract so the balance check passes.
-        soroban_sdk::token::StellarAssetClient::new(&env, &token)
-            .mint(&client.address, &10_000_000_000i128);
-
-        let withdrawn = client.withdraw(&investor, &1u64);
-        assert_eq!(withdrawn, 10_000_000_000i128);
     }
 }
 

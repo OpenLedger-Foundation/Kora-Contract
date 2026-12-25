@@ -413,23 +413,5 @@ Built with [Stellar Soroban](https://soroban.stellar.org). Inspired by the real-
 <!-- handsoff-issue-1159 -->
 - #1159: Offchain-voting quorum preview API before ballot close
 
-<!-- handsoff-issue-1194 -->
-- #1194: Invoice NFT: batch status transition authz tests
-
-<!-- handsoff-issue-1246 -->
-- #1246: Reject zero-amount invoice submissions in invoice_nft
-
-<!-- handsoff-issue-1247 -->
-- #1247: Marketplace bid with amount equal to reserve should not be rejected
-
-<!-- handsoff-issue-1248 -->
-- #1248: Dispute resolution: reject resolution when deadline has already passed
-
-<!-- handsoff-issue-1267 -->
-- #1267: Reject `initialize` calls that pass a zero admin address
-
-<!-- handsoff-issue-1249 -->
-- #1249: Price oracle: guard against stale price reads in get_price
-
-<!-- handsoff-issue-1250 -->
-- #1250: Treasury: prevent withdrawal from exceeding recorded balance
+<!-- handsoff-issue-1260 -->
+- #1260: Contract crates are missing from the workspace member list, so `cargo test` at the root skips them

@@ -4,44 +4,16 @@
  * raw error drawer, and late-success reconciliation.
  */
 
-import React, { useEffect, useRef, useState } from 'react';
-import { TxStepState, TxTrackerProps } from '../../types/txTracker';
-
-const FAILURE_STATES: TxStepState[] = ['failed', 'timeout'];
+import React, { useState } from 'react';
+import { TxTrackerProps } from '../../types/txTracker';
 
 export const TransactionStatusTracker: React.FC<TxTrackerProps> = ({ status, onRetry, onClose }) => {
   const [showDebug, setShowDebug] = useState(false);
-  const previousStateRef = useRef<TxStepState | null>(null);
-  const [announcement, setAnnouncement] = useState('');
-
-  // Only announce actual state transitions, not every poll tick that
-  // happens to re-report the same state (txTrackerService polls on an
-  // interval regardless of whether the status changed).
-  useEffect(() => {
-    if (status.state === 'idle') {
-      previousStateRef.current = null;
-      setAnnouncement('');
-      return;
-    }
-    if (previousStateRef.current !== status.state) {
-      previousStateRef.current = status.state;
-      setAnnouncement(status.userFacingMessage || `Status: ${status.state}`);
-    }
-  }, [status.state, status.userFacingMessage]);
 
   if (status.state === 'idle') return null;
 
-  const isFailure = FAILURE_STATES.includes(status.state);
-
   return (
     <div className="bg-white border rounded-xl p-5 shadow-lg max-w-lg mx-auto space-y-4">
-      {/* Live region: announces status transitions to screen readers without
-          altering the visible text above, which is not itself a live region
-          so it doesn't double-announce. */}
-      <div aria-live={isFailure ? 'assertive' : 'polite'} role={isFailure ? 'alert' : 'status'} className="sr-only">
-        {announcement}
-      </div>
-
       {/* Header & Status Indicator */}
       <div className="flex items-center space-x-3">
         {(status.state === 'simulating' || status.state === 'submitting' || status.state === 'pending') && (
@@ -73,14 +45,6 @@ export const TransactionStatusTracker: React.FC<TxTrackerProps> = ({ status, onR
         <div className="bg-gray-50 p-3 rounded-lg text-xs font-mono space-y-1 text-gray-700">
           <p>Tx Hash: <span className="text-gray-900">{status.txHash}</span></p>
           {status.ledgerSequence && <p>Ledger: #{status.ledgerSequence}</p>}
-        </div>
-      )}
-
-      {/* Revert Reason */}
-      {status.state === 'failed' && status.revertReason && (
-        <div className="bg-red-50 border border-red-200 p-3 rounded-lg text-xs text-red-800">
-          <p className="font-semibold">Revert Reason</p>
-          <p className="mt-1 break-words">{status.revertReason}</p>
         </div>
       )}
 

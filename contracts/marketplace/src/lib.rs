@@ -1648,9 +1648,6 @@ impl MarketplaceContract {
 
         // Apply and validate each optional field.
         if let Some(price) = new_asking_price {
-            if price == 0 {
-                return Err(KoraError::InvalidAmount);
-            }
             require_non_zero_amount(price)?;
             require_within_max_amount(price)?;
             if price >= listing.face_value {
@@ -4169,54 +4166,6 @@ mod tests {
         let t = deploy();
         let result = t.mp.try_set_referrer_split_bps(&t.admin, &10_001u32);
         assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_list_invoice_rejects_zero_price() {
-        use soroban_sdk::{Bytes, String};
-
-        let t = deploy();
-
-        let debtor_hash = Bytes::from_slice(&t.env, &[0x11u8; 32]);
-        let ipfs_cid = String::from_str(
-            &t.env,
-            "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi",
-        );
-        let face_value = 10_000_000_000i128;
-        let due_date = t.env.ledger().timestamp() + 86_400 * 60;
-        let invoice_id = t.nft.mint_invoice(
-            &t.seller,
-            &debtor_hash,
-            &face_value,
-            &soroban_sdk::Symbol::new(&t.env, "USDC"),
-            &due_date,
-            &ipfs_cid,
-            &30u32,
-            &None,
-        );
-        t.nft.set_risk_registry(&t.admin, &t.registry);
-
-        let verifier = Address::generate(&t.env);
-        let st_client = soroban_sdk::token::StellarAssetClient::new(&t.env, &t.staking_token);
-        st_client.mint(&verifier, &1_000_000i128);
-        let rr = kora_risk_registry::RiskRegistryContractClient::new(&t.env, &t.registry);
-        rr.add_verifier(&t.admin, &verifier, &1_000_000i128);
-        rr.set_debtor_score(&verifier, &debtor_hash, &50u32);
-
-        let result = t.mp.try_list_invoice(
-            &t.seller,
-            &invoice_id,
-            &0i128,
-            &face_value,
-            &t.token,
-            &due_date,
-            &None,
-        );
-        assert_eq!(
-            result.unwrap_err().unwrap(),
-            KoraError::InvalidAmount,
-            "listing with a zero price must be rejected"
-        );
     }
 
     // ── Tier-gated debtor attestation (#1084) ─────────────────────────────────

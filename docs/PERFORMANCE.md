@@ -43,39 +43,6 @@ main-branch growth threshold in the workflow.
 
 ---
 
-## WASM Size Trend Report on PRs
-
-Absolute budgets catch large regressions, but small per-PR growth can slip
-past them. To surface size trends, `.github/workflows/wasm-size.yml` posts a
-sticky PR comment comparing each contract's WASM size against the `main`
-baseline.
-
-- **Baseline**: the workflow builds `main` (or downloads its cached
-  artifacts) and records per-contract sizes as the comparison baseline.
-- **Delta report**: `scripts/check-wasm-size.sh` emits a Markdown table of
-  `contract | main | PR | delta | budget` for every artifact, marking
-  regressions with `+` and improvements with `-`.
-- **Sticky comment**: the report is posted/updated via the existing PR
-  comment action, keyed by a hidden marker so re-runs update the same
-  comment instead of spamming new ones (idempotent re-entry).
-- **Fail-closed behavior**: if the baseline artifacts are missing or empty,
-  or the build fails, the script exits non-zero with a typed error and the
-  comment reports the failure rather than silently skipping the delta.
-- **Degraded dependencies**: if the baseline fetch is unavailable (e.g.
-  paused cache or rate-limited API), the job fails closed and does not
-  post a misleading zero-delta report.
-
-### Inputs / Environment Variables
-
-| Variable | Default | Description |
-|---|---|---|
-| `REQUIRE_ALL_WASMS` | unset (CI: `1`) | Fail if any expected artifact is missing |
-| `SIZE_THRESHOLD_BYTES` | workflow-defined | Main-branch growth threshold |
-| `WASM_BASELINE_DIR` | unset | Directory of `main` baseline artifacts for delta computation |
-| `WASM_REPORT_PATH` | unset | Path to write the Markdown trend report |
-
----
-
 ## Size Budget CI Enforcement & Override Process
 
 1. **CI Verification**: Every PR triggers `.github/workflows/wasm-size.yml` which executes `scripts/check-wasm-size.sh`.

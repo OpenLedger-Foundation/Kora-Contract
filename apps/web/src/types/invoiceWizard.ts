@@ -35,8 +35,6 @@ export interface InvoiceWizardDraft {
   details: InvoiceDetails;
   document: DocumentUpload;
   lastSavedAt: number;
-  /** Failure reason from the last IPFS pin attempt; blocks advancing past upload (#1252). */
-  uploadError?: string | null;
 }
 
 export interface InvoiceValidationError {

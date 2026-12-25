@@ -9,7 +9,7 @@
  * Issue #1005
  */
 
-import React, { ReactNode, useEffect, useId, useRef } from 'react';
+import React, { ReactNode } from 'react';
 import { FeatureName, useProtocolKillSwitch } from '../../context/FeatureFlagContext';
 
 interface KillSwitchGateProps {
@@ -72,33 +72,6 @@ export const KillSwitchGate: React.FC<KillSwitchGateProps> = ({
   overlayMode = false,
 }) => {
   const { enabled, killSwitched, isLoaded } = useProtocolKillSwitch(flagName);
-  const messageId = useId();
-  const gateRef = useRef<HTMLDivElement>(null);
-  const dimmedChildrenRef = useRef<HTMLDivElement>(null);
-  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
-
-  const isBlocking = isLoaded && !enabled;
-
-  // Move focus into the gate when it activates, and restore it to whatever
-  // was focused before on deactivation. `overlayMode`'s dimmed children are
-  // marked `inert` imperatively via the DOM property (not as a JSX attribute,
-  // since `@types/react`'s JSX.IntrinsicElements doesn't type `inert` on
-  // this React 18 pin) so keyboard users can't tab into controls hidden
-  // behind the gate — `pointer-events-none`/`aria-hidden` alone only block
-  // the mouse and the accessibility tree respectively, not the Tab key.
-  useEffect(() => {
-    if (dimmedChildrenRef.current) {
-      dimmedChildrenRef.current.inert = isBlocking;
-    }
-
-    if (isBlocking) {
-      previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
-      gateRef.current?.focus();
-    } else if (previouslyFocusedRef.current) {
-      previouslyFocusedRef.current.focus();
-      previouslyFocusedRef.current = null;
-    }
-  }, [isBlocking]);
 
   // Show loading state until the first snapshot is fetched
   // This avoids hydration mismatch between server (always false) and client.
@@ -115,35 +88,17 @@ export const KillSwitchGate: React.FC<KillSwitchGateProps> = ({
     if (overlayMode) {
       return (
         <div className="relative">
-          <div ref={dimmedChildrenRef} className="opacity-30 pointer-events-none select-none">
+          <div aria-hidden="true" className="opacity-30 pointer-events-none select-none">
             {children}
           </div>
-          <div
-            ref={gateRef}
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby={messageId}
-            tabIndex={-1}
-            className="absolute inset-0 flex items-center justify-center p-4 outline-none"
-          >
-            <div id={messageId}>{message}</div>
+          <div className="absolute inset-0 flex items-center justify-center p-4">
+            {message}
           </div>
         </div>
       );
     }
 
-    return (
-      <div
-        ref={gateRef}
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby={messageId}
-        tabIndex={-1}
-        className="outline-none"
-      >
-        <div id={messageId}>{message}</div>
-      </div>
-    );
+    return <>{message}</>;
   }
 
   return <>{children}</>;

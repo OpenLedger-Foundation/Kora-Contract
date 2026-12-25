@@ -8,7 +8,6 @@ enum Op {
     Initialize { admin: u8 },
     SetPrice { admin: u8, base: u8, quote: u8, price: i128, ptag: u8 },
     GetPrice { base: u8, quote: u8 },
-    GetPriceData { base: u8, quote: u8 },
     Convert { amount: i128, atag: u8, from: u8, to: u8 },
 }
 
@@ -31,9 +30,6 @@ pub fn run(data: &[u8]) {
             }
             Op::GetPrice { base, quote } => {
                 let _ = o.try_get_price(&gen::symbol(env, base), &gen::symbol(env, quote));
-            }
-            Op::GetPriceData { base, quote } => {
-                let _ = o.try_get_price_data(&gen::symbol(env, base), &gen::symbol(env, quote));
             }
             Op::Convert { amount, atag, from, to } => {
                 let _ = o.try_convert(

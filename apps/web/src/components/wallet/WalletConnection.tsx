@@ -1,109 +1,92 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { WalletManager } from '../../wallet/manager';
-import type { WalletAdapter, WalletId, WalletState } from '../../wallet/types';
+import React from 'react';
+import { useWallet } from '../../context/WalletContext';
 
-export interface WalletConnectionProps {
-  adapters: WalletAdapter[];
-  expectedNetwork: 'testnet' | 'mainnet';
-  storage?: StorageLike;
+function shortenAddress(address: string): string {
+  if (address.length <= 16) return address;
+  return address.slice(0, 8) + '…' + address.slice(-6);
 }
 
-interface StorageLike {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-}
-
-const ERROR_MESSAGES: Record<string, string> = {
-  WALLET_LOCKED: 'Your wallet is locked. Unlock it and try again.',
-  WALLET_REJECTED: 'You rejected the connection request in your wallet.',
-  USER_REJECTED: 'You rejected the connection request in your wallet.',
-  UNSUPPORTED_NETWORK: 'Your wallet is on an unsupported network. Switch networks and try again.',
-  NETWORK_MISMATCH: 'Your wallet is on the wrong network. Switch networks and try again.',
-};
-
-function getErrorMessage(error?: string): string | null {
-  if (!error) {
-    return null;
-  }
-  return ERROR_MESSAGES[error] ?? error;
-}
-
-export function WalletConnection({
-  adapters,
-  expectedNetwork,
-  storage,
-}: WalletConnectionProps) {
-  const [state, setState] = useState<WalletState>({
-    status: 'disconnected',
-    walletId: null,
-    address: null,
-    walletNetwork: 'unknown',
+export const WalletConnection: React.FC = () => {
+  const {
+    status,
+    walletId,
+    address,
+    walletNetwork,
     expectedNetwork,
-  });
+    error,
+    installUrl,
+    wallets,
+    connect,
+    disconnect,
+  } = useWallet();
 
-  const manager = useMemo(
-    () =>
-      new WalletManager({
-        adapters,
-        expectedNetwork,
-        storage,
-        onChange: setState,
-      }),
-    [adapters, expectedNetwork, storage],
-  );
+  const activeWallet = wallets.find((wallet) => wallet.id === walletId);
 
-  useEffect(() => {
-    void manager.restore();
-  }, [manager]);
-
-  const handleConnect = useCallback(
-    (walletId: WalletId) => {
-      void manager.connect(walletId);
-    },
-    [manager],
-  );
-
-  const handleDisconnect = useCallback(() => {
-    void manager.disconnect();
-  }, [manager]);
-
-  const errorMessage = getErrorMessage(state.error);
-
-  return (
-    <div className="wallet-connection">
-      {state.status === 'connected' && state.address ? (
-        <div className="wallet-connection__connected">
-          <span className="wallet-connection__address">{state.address}</span>
-          <button type="button" onClick={handleDisconnect}>
+  if (status === 'connected' || status === 'network-mismatch') {
+    return (
+      <section
+        className="wallet-connection flex flex-col gap-2"
+        aria-live="polite"
+      >
+        <div className="flex items-center gap-2">
+          <span className="font-semibold">
+            {activeWallet?.label ?? walletId}
+          </span>
+          {address && (
+            <code title={address}>
+              {shortenAddress(address)}
+            </code>
+          )}
+          <span className="text-sm">{walletNetwork}</span>
+          <button
+            type="button"
+            onClick={() => void disconnect()}
+          >
             Disconnect
           </button>
         </div>
-      ) : (
-        <div className="wallet-connection__options">
-          {adapters.map((adapter) => (
-            <button
-              key={adapter.id}
-              type="button"
-              disabled={state.status === 'connecting'}
-              onClick={() => handleConnect(adapter.id)}
+
+        {status === 'network-mismatch' && (
+          <div
+            role="alert"
+            className="rounded border border-amber-400 bg-amber-50 p-2"
+          >
+            Wallet is on <strong>{walletNetwork}</strong>, but Kora is using{' '}
+            <strong>{expectedNetwork}</strong>. Switch networks in your wallet
+            before signing.
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <section
+      className="wallet-connection flex flex-col gap-2"
+      aria-live="polite"
+    >
+      {status === 'install-required' && (
+        <div role="alert">
+          {error}{' '}
+          {installUrl && (
+            <a
+              href={installUrl}
+              target="_blank"
+              rel="noreferrer"
             >
-              {adapter.label}
-            </button>
-          ))}
+              Install {activeWallet?.label ?? 'wallet'}
+            </a>
+          )}
         </div>
       )}
 
-      {state.status === 'install-required' && state.installUrl ? (
-        <p className="wallet-connection__install">
-          Wallet not installed.{' '}
-          <a href={state.installUrl} target="_blank" rel="noreferrer">
-            Install it here
-          </a>
-        </p>
-      ) : null}
+      {(status === 'error' || (status === 'disconnected' && error)) && (
+        <div role="alert">
+          {error ?? 'Wallet connection failed.'}
+        </div>
+      )}
 
-<div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2">
         {wallets.map((wallet) => (
           <button
             key={wallet.id}
@@ -112,7 +95,7 @@ export function WalletConnection({
             aria-busy={
               status === 'connecting' && wallet.id === walletId
             }
-            onClick={() => void connect(wallet.id).catch(() => undefined)}
+            onClick={() => void connect(wallet.id)}
           >
             {status === 'connecting' && wallet.id === walletId
               ? 'Connecting ' + wallet.label + '…'
@@ -120,12 +103,6 @@ export function WalletConnection({
           </button>
         ))}
       </div>
-      {errorMessage ? (
-        <p className="wallet-connection__error" role="alert">
-          {errorMessage}
-        </p>
-      ) : null}
-    </div>
     </section>
   );
-}
+};

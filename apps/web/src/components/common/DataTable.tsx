@@ -53,20 +53,14 @@ export function DataTable<T extends Record<string, any>>({
     );
   }, [data, columns, globalFilter]);
 
-  // Resolve the active sort column once per sort/column change so the sort
-  // derivation below is not invalidated by unrelated re-renders.
-  const sortColumn = useMemo(
-    () => (sortState.columnId ? columns.find((c) => c.id === sortState.columnId) : undefined),
-    [columns, sortState.columnId]
-  );
-
   const sortedData = useMemo(() => {
     if (!sortState.columnId || !sortState.direction) return filteredData;
-    if (!sortColumn) return filteredData;
+    const col = columns.find((c) => c.id === sortState.columnId);
+    if (!col) return filteredData;
 
     return [...filteredData].sort((a, b) => {
-      const valA = sortColumn.accessor(a);
-      const valB = sortColumn.accessor(b);
+      const valA = col.accessor(a);
+      const valB = col.accessor(b);
 
       if (valA === valB) return 0;
       if (valA === null || valA === undefined) return 1;
@@ -75,7 +69,7 @@ export function DataTable<T extends Record<string, any>>({
       const comparison = valA < valB ? -1 : 1;
       return sortState.direction === 'asc' ? comparison : -comparison;
     });
-  }, [filteredData, sortColumn, sortState.columnId, sortState.direction]);
+  }, [filteredData, columns, sortState]);
 
   // Virtualization window calculations
   const totalRows = sortedData.length;
@@ -163,32 +157,32 @@ export function DataTable<T extends Record<string, any>>({
                   ? sortState.direction === 'asc'
                     ? 'ascending'
                     : 'descending'
-                  : undefined;
+                  : 'none';
 
                 return (
                   <th
                     key={String(col.id)}
                     role="columnheader"
                     aria-sort={col.sortable ? ariaSortVal : undefined}
+                    onClick={() => handleHeaderSort(String(col.id), col.sortable)}
+                    onKeyDown={(e) => {
+                      if ((e.key === 'Enter' || e.key === ' ') && col.sortable) {
+                        e.preventDefault();
+                        handleHeaderSort(String(col.id), col.sortable);
+                      }
+                    }}
+                    tabIndex={col.sortable ? 0 : -1}
                     style={{ width: col.width, textAlign: col.align || 'left' }}
-                    className="p-3 select-none"
+                    className={`p-3 select-none ${col.sortable ? 'cursor-pointer hover:bg-gray-100' : ''}`}
                   >
-                    {col.sortable ? (
-                      <button
-                        type="button"
-                        onClick={() => handleHeaderSort(String(col.id), col.sortable)}
-                        className="flex items-center gap-1 w-full cursor-pointer hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 rounded"
-                      >
-                        <span>{col.header}</span>
-                        <span className="text-gray-400 font-bold" aria-hidden="true">
+                    <div className="flex items-center gap-1">
+                      <span>{col.header}</span>
+                      {col.sortable && (
+                        <span className="text-gray-400 font-bold">
                           {isSorted ? (sortState.direction === 'asc' ? '▲' : '▼') : '↕'}
                         </span>
-                      </button>
-                    ) : (
-                      <div className="flex items-center gap-1">
-                        <span>{col.header}</span>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </th>
                 );
               })}

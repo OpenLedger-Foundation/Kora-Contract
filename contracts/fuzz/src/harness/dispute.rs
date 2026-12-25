@@ -39,21 +39,6 @@ impl FuzzDisputeAccess {
 }
 use super::pool::{FuzzDisputePool, FuzzDisputePoolClient};
 
-/// Outcome of a dispute harness scenario.
-///
-/// On failure the result carries the contract error code and the name of the
-/// call that produced it, so fuzz targets can report which step failed instead
-/// of collapsing everything into a boolean.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DisputeHarnessError {
-    /// Contract error code returned by the failing call.
-    pub error_code: u32,
-    /// Name of the harness call that failed (e.g. `"initialize"`, `"resolve"`).
-    pub call: &'static str,
-}
-
-pub type DisputeHarnessResult = Result<(), DisputeHarnessError>;
-
 pub struct DisputeHarness {
     pub env: Env,
     pub resolution: DisputeResolutionContractClient<'static>,
@@ -109,80 +94,4 @@ impl DisputeHarness {
             actors,
         }
     }
-
-    /// Runs the dispute scenario against the deployed fixture, invoking each
-    /// contract call through its `try_*` variant and surfacing the contract
-    /// error code together with the failing call name.
-    pub fn run_dispute_scenario(&self) -> DisputeHarnessResult {
-        let admin = &self.actors[0];
-        let signer = &self.actors[1];
-        let payer = &self.actors[2];
-        let outsider = &self.actors[3];
-
-        // Fixture access controls.
-        self.access
-            .try_configure(signer, &false, &true)
-            .map_err(|e| DisputeHarnessError {
-                error_code: contract_error_code(&e),
-                call: "configure",
-            })?;
-
-        // Resolution contract initialization.
-        self.resolution
-            .try_initialize(admin, &self.access.address)
-            .map_err(|e| DisputeHarnessError {
-                error_code: contract_error_code(&e),
-                call: "initialize",
-            })?;
-
-        // Escrow pool configuration and escrow initialization.
-        self.pool
-            .try_configure(&self.token, payer, signer, &self.escrow.address)
-            .map_err(|e| DisputeHarnessError {
-                error_code: contract_error_code(&e),
-                call: "pool_configure",
-            })?;
-        self.escrow
-            .try_initialize(admin, &self.pool.address)
-            .map_err(|e| DisputeHarnessError {
-                error_code: contract_error_code(&e),
-                call: "escrow_initialize",
-            })?;
-
-        // Dispute resolution flow: open, then resolve.
-        let dispute_id = self
-            .resolution
-            .try_open_dispute(payer, &1u32, &100i128)
-            .map_err(|e| DisputeHarnessError {
-                error_code: contract_error_code(&e),
-                call: "open_dispute",
-            })?;
-        self.resolution
-            .try_resolve(admin, &dispute_id, &true)
-            .map_err(|e| DisputeHarnessError {
-                error_code: contract_error_code(&e),
-                call: "resolve",
-            })?;
-
-        // Outsider must not be able to resolve; a rejection here is expected
-        // and is not treated as a harness failure.
-        let _ = self.resolution.try_resolve(outsider, &dispute_id, &true);
-
-        Ok(())
-    }
-}
-
-/// Extracts the numeric contract error code from a Soroban `try_*` error.
-fn contract_error_code<E: core::fmt::Debug>(err: &E) -> u32 {
-    // Soroban wraps contract errors in `InvokeError::Contract(code)`; the
-    // debug representation is stable enough for fuzz reporting and avoids
-    // depending on the exact error enum shape.
-    let rendered = format!("{err:?}");
-    if let Some(rest) = rendered.split("Contract(").nth(1) {
-        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if let Ok(code) = digits.parse::<u32>() {
-            return code;
-        }
-    }
-    0
 }

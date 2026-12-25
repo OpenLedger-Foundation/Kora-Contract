@@ -36,9 +36,9 @@ export type WalletChangeListener = (connection: WalletSession | null) => void;
 export interface WalletAdapter extends WalletOption {
   isInstalled(): Promise<boolean>;
   connect(): Promise<WalletSession>;
-  restore?(): Promise<WalletSession | null>;
+  restore(): Promise<WalletSession | null>;
   disconnect(): Promise<void>;
-  subscribe?(listener: WalletChangeListener): () => void;
+  subscribe(listener: WalletChangeListener): () => void;
 }
 
 export interface StorageLike {

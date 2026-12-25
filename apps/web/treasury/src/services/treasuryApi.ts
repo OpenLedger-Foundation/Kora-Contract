@@ -5,7 +5,7 @@
  * All data is read-only and publicly accessible.
  */
 
-import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
+import axios, { AxiosInstance } from 'axios';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api';
 
@@ -73,26 +73,6 @@ export interface TreasuryStats {
   executedProposals: number;
 }
 
-const MAX_RETRIES = 3;
-const RETRY_BASE_DELAY_MS = 500;
-
-type RetryableRequestConfig = InternalAxiosRequestConfig & {
-  _retryCount?: number;
-};
-
-function isRetryableError(error: AxiosError): boolean {
-  // Network errors (no response) are transient and should be retried.
-  if (!error.response) {
-    return true;
-  }
-  // Only 5xx responses are considered transient; 4xx responses are rejected immediately.
-  return error.response.status >= 500;
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 class TreasuryApiClient {
   private api: AxiosInstance;
 
@@ -104,47 +84,6 @@ class TreasuryApiClient {
         'Content-Type': 'application/json',
       },
     });
-
-    this.api.interceptors.response.use(
-      (response) => response,
-      async (error: AxiosError) => {
-        const config = error.config as RetryableRequestConfig | undefined;
-
-        if (!config || !isRetryableError(error)) {
-          return Promise.reject(error);
-        }
-
-        const retryCount = config._retryCount ?? 0;
-        if (retryCount >= MAX_RETRIES) {
-          return Promise.reject(error);
-        }
-
-        config._retryCount = retryCount + 1;
-        await delay(RETRY_BASE_DELAY_MS * 2 ** retryCount);
-
-        return this.api.request(config);
-      }
-    );
-
-      (error: AxiosError) => {
-        const status = error.response?.status;
-        const data = error.response?.data;
-        let message: string | undefined;
-
-        if (typeof data === 'string') {
-          message = data.trim() || undefined;
-        } else if (data && typeof data === 'object') {
-          const record = data as Record<string, unknown>;
-          const candidate = record.message ?? record.error;
-          if (typeof candidate === 'string') {
-            message = candidate;
-          }
-
-        if (status !== undefined) {
-          const detail = message || error.message || 'Request failed';
-          return Promise.reject(new Error(`Request failed (${status}): ${detail}`));
-
-        return Promise.reject(error);
   }
 
   /**

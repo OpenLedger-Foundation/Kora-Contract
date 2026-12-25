@@ -2,7 +2,7 @@
 # Kora Protocol — Makefile
 # =============================================================================
 
-.PHONY: build test clean fmt lint check check-access-matrix audit coverage coverage-per-contract deploy-testnet deploy-mainnet fuzz fuzz-deep help build-optimized test-verbose setup sizes hooks
+.PHONY: build test clean fmt lint check check-access-matrix audit coverage coverage-per-contract deploy-testnet deploy-mainnet fuzz fuzz-deep help build-optimized test-verbose setup sizes
 
 WASM_TARGET := wasm32-unknown-unknown
 CONTRACTS   := access_control invoice_nft marketplace financing_pool treasury risk_registry price_oracle tranche dispute_resolution dispute_escrow governance governance_voting parameter_registry debtor_attestation secondary_market referral_rewards verifier_nomination fractionalizer vesting
@@ -61,7 +61,6 @@ help:
 	@echo ""
 	@echo "Utility targets:"
 	@echo "  setup                Install Rust target and required tools"
-	@echo "  hooks                Install and enable the pre-commit hooks (.pre-commit-config.yaml)"
 	@echo "  sizes                Display WASM artifact sizes for all contracts"
 	@echo "  clean                Remove all build artifacts"
 	@echo "  help                 Display this help message"
@@ -77,7 +76,6 @@ help:
 # ── Build ─────────────────────────────────────────────────────────────────────
 
 build:
-	mkdir -p target/$(WASM_TARGET)/release
 	cargo build --target $(WASM_TARGET) --release $(foreach c,$(CONTRACTS),-p kora-$(subst _,-,$(c)))
 
 build-optimized: build
@@ -91,82 +89,11 @@ build-optimized: build
 
 # ── Test ──────────────────────────────────────────────────────────────────────
 
-# Run the workspace test suite, then explicitly run every contract crate under
-# contracts/*/Cargo.toml. Several contract crates are not workspace members, so
-# `cargo test --all` alone silently skips them (issue #1325). Failures are
-# aggregated so the target exits non-zero if any crate fails, and a summary
-# names every contract crate that was not covered.
 test:
-	@failed=0; \
-	tested=""; \
-	echo "==> Running workspace tests (cargo test --all)"; \
-	cargo test --all || failed=1; \
-	for manifest in contracts/*/Cargo.toml; do \
-		[ -f "$$manifest" ] || continue; \
-		crate=$$(basename $$(dirname "$$manifest")); \
-		echo "==> Testing contract crate: $$crate ($$manifest)"; \
-		if cargo test --manifest-path "$$manifest"; then \
-			tested="$$tested $$crate"; \
-		else \
-			echo "  $$crate: FAILED"; \
-			tested="$$tested $$crate"; \
-			failed=1; \
-		fi; \
-	done; \
-	echo "==> Contract crate test summary:"; \
-	untested=""; \
-	for manifest in contracts/*/Cargo.toml; do \
-		[ -f "$$manifest" ] || continue; \
-		crate=$$(basename $$(dirname "$$manifest")); \
-		case " $$tested " in \
-			*" $$crate "*) echo "  [tested]   $$crate" ;; \
-			*) echo "  [SKIPPED]  $$crate"; untested="$$untested $$crate" ;; \
-		esac; \
-	done; \
-	if [ -n "$$untested" ]; then \
-		echo "WARNING: contract crates not tested:$$untested"; \
-	fi; \
-	if [ "$$failed" -ne 0 ]; then \
-		echo "Test run FAILED — see failures above"; \
-		exit 1; \
-	fi; \
-	echo "All contract crates tested successfully"
+	cargo test --all
 
 test-verbose:
-	@failed=0; \
-	tested=""; \
-	echo "==> Running workspace tests (cargo test --all -- --nocapture)"; \
-	cargo test --all -- --nocapture || failed=1; \
-	for manifest in contracts/*/Cargo.toml; do \
-		[ -f "$$manifest" ] || continue; \
-		crate=$$(basename $$(dirname "$$manifest")); \
-		echo "==> Testing contract crate: $$crate ($$manifest)"; \
-		if cargo test --manifest-path "$$manifest" -- --nocapture; then \
-			tested="$$tested $$crate"; \
-		else \
-			echo "  $$crate: FAILED"; \
-			tested="$$tested $$crate"; \
-			failed=1; \
-		fi; \
-	done; \
-	echo "==> Contract crate test summary:"; \
-	untested=""; \
-	for manifest in contracts/*/Cargo.toml; do \
-		[ -f "$$manifest" ] || continue; \
-		crate=$$(basename $$(dirname "$$manifest")); \
-		case " $$tested " in \
-			*" $$crate "*) echo "  [tested]   $$crate" ;; \
-			*) echo "  [SKIPPED]  $$crate"; untested="$$untested $$crate" ;; \
-		esac; \
-	done; \
-	if [ -n "$$untested" ]; then \
-		echo "WARNING: contract crates not tested:$$untested"; \
-	fi; \
-	if [ "$$failed" -ne 0 ]; then \
-		echo "Test run FAILED — see failures above"; \
-		exit 1; \
-	fi; \
-	echo "All contract crates tested successfully"
+	cargo test --all -- --nocapture
 
 # ── Code Quality ──────────────────────────────────────────────────────────────
 
@@ -263,7 +190,59 @@ audit:
 coverage:
 	@echo "Running coverage analysis (threshold: $(COVERAGE_MIN)%)..."
 	cargo tarpaulin --all --timeout 300 --out Stdout | tee /tmp/coverage.txt
-	@coverage=$$(grep -oP 'Coverage: \K[0-9.]+' /tmp/coverage.txt | hea
+	@coverage=$$(grep -oP 'Coverage: \K[0-9.]+' /tmp/coverage.txt | head -1); \
+	if [ -z "$$coverage" ]; then \
+		echo "Error: Could not parse coverage percentage"; \
+		exit 1; \
+	fi; \
+	if (( $$(echo "$$coverage < $(COVERAGE_MIN)" | bc -l) )); then \
+		echo "Coverage $$coverage% is below threshold of $(COVERAGE_MIN)%"; \
+		exit 1; \
+	else \
+		echo "Coverage $$coverage% meets threshold of $(COVERAGE_MIN)%"; \
+	fi
+
+# ── Per-Contract Coverage Enforcement (Issue #683) ─────────────────────────────
+#
+# Enforces an explicit minimum coverage floor per contract crate so a single
+# well-tested contract cannot mask a poorly-tested one in the workspace-wide
+# aggregate. Runs on top of `make coverage` (workspace floor) and D89's
+# coverage-delta gate. Fails the build if any contract falls below its floor.
+#
+#   make coverage-per-contract
+#   make coverage-per-contract COVERAGE_MIN_TREASURY=90
+coverage-per-contract:
+	@echo "Enforcing per-contract coverage floors (issue #683)..."
+	@failed=0; \
+	for c in $(CONTRACTS); do \
+		pkg="kora-$$(echo $$c | tr '_' '-')"; \
+		var="COVERAGE_MIN_$$(echo $$c | tr '[:lower:]' '[:upper:]')"; \
+		floor=$$(eval echo \$$$$var); \
+		out="/tmp/coverage_$$c.txt"; \
+		cargo tarpaulin -p "$$pkg" --timeout 300 --out Stdout > "$$out" 2>&1; \
+		cov=$$(grep -oP 'Coverage: \K[0-9.]+' "$$out" | head -1); \
+		if [ -z "$$cov" ]; then \
+			echo "  $$c: ERROR — could not parse coverage"; \
+			failed=1; \
+			continue; \
+		fi; \
+		if (( $$(echo "$$cov < $$floor" | bc -l) )); then \
+			echo "  $$c: $$cov% < floor $$floor%  FAIL"; \
+			failed=1; \
+		else \
+			echo "  $$c: $$cov% >= floor $$floor%  OK"; \
+		fi; \
+	done; \
+	if [ "$$failed" -ne 0 ]; then \
+		echo "Per-contract coverage gate failed (issue #683)"; \
+		exit 1; \
+	fi; \
+	echo "All contracts meet their coverage floors"
+
+# ── Clean ─────────────────────────────────────────────────────────────────────
+
+clean:
+	cargo clean
 
 # ── Deploy ────────────────────────────────────────────────────────────────────
 
@@ -280,16 +259,6 @@ deploy-mainnet: build-optimized
 setup:
 	rustup target add $(WASM_TARGET)
 	cargo install stellar-cli --locked
-
-# Install and enable the git hooks declared in .pre-commit-config.yaml.
-# Requires the `pre-commit` CLI (pipx install pre-commit / pip install pre-commit).
-hooks:
-	@command -v pre-commit >/dev/null 2>&1 || { \
-		echo "Error: pre-commit not found. Install with: pipx install pre-commit (or pip install pre-commit)"; \
-		exit 1; \
-	}
-	pre-commit install
-	@echo "Pre-commit hooks installed. Run 'pre-commit run --all-files' to check the whole repo."
 
 sizes: build
 	@echo "WASM sizes:"

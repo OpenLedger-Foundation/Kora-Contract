@@ -12,14 +12,11 @@
 
 ### Submission
 
-**Primary channel — GitHub Private Vulnerability Reporting (PVR):**
-[OpenLedger-Foundation/Kora-Contract Security Advisories](https://github.com/OpenLedger-Foundation/Kora-Contract/security/advisories/new)
+**GitHub Security Advisory:** [OpenLedger-Foundation/Kora-Contract Security Advisories](https://github.com/OpenLedger-Foundation/Kora-Contract/security/advisories/new)
 
-Private Vulnerability Reporting is enabled on this repository. Submitting through the advisory form above is the **primary and preferred** way to report a vulnerability: it keeps the report private, notifies the maintainers directly, and gives you a private thread for follow-up and credit.
+**Email:** security@openledger.info / security@kora.finance
 
-**Fallback contact:** If the advisory form is unavailable to you (for example, you cannot access GitHub), open a minimal, detail-free issue asking a maintainer to enable a private channel, or contact the core security team through the GitHub security contacts listed on the organization profile. Do not include vulnerability details in that request — share them only once a private channel is established.
-
-> **Note:** Public GitHub issues must **not** be used to report vulnerabilities. Any issue containing vulnerability details will be removed.
+If private vulnerability reporting is undergoing configuration or unavailable on GitHub, security researchers can contact the core security team directly via GitHub security contacts or email security@openledger.info.
 
 **Required Information:**
 - Description of the vulnerability
