@@ -51,6 +51,33 @@ function persistLastWallet(
   }
 }
 
+/**
+ * Preserve the adapter's original error code/message instead of collapsing
+ * every failure into a generic string. The code is attached to the thrown
+ * error so the UI can map known codes to actionable messages.
+ */
+function toWalletError(error: unknown, fallback: string): Error {
+  if (error instanceof Error) {
+    const code = (error as Error & { code?: string }).code;
+    if (code && !(error as Error & { code?: string }).code) {
+      (error as Error & { code?: string }).code = code;
+    }
+    return error;
+  }
+  if (typeof error === 'object' && error !== null) {
+    const record = error as { code?: string; message?: string };
+    const wrapped = new Error(record.message ?? fallback) as Error & {
+      code?: string;
+    };
+    if (record.code) wrapped.code = record.code;
+    return wrapped;
+  }
+  if (typeof error === 'string' && error.length > 0) {
+    return new Error(error);
+  }
+  return new Error(fallback);
+}
+
 export class WalletManager {
   private readonly adapters = new Map<WalletId, WalletAdapter>();
   private readonly listeners = new Set<(state: WalletState) => void>();
@@ -146,10 +173,7 @@ export class WalletManager {
         walletId,
         address: null,
         walletNetwork: 'unknown',
-        error:
-          error instanceof Error
-            ? error.message
-            : 'Wallet availability check failed.',
+        error: toWalletError(error, 'Wallet availability check failed.').message,
       });
       return this.getState();
     }
@@ -189,15 +213,13 @@ export class WalletManager {
     } catch (error) {
       if (token !== this.operation) return this.getState();
 
+      const walletError = toWalletError(error, 'Wallet connection failed.');
       this.setState({
         status: 'error',
         walletId,
         address: null,
         walletNetwork: 'unknown',
-        error:
-          error instanceof Error
-            ? error.message
-            : 'Wallet connection failed.',
+        error: walletError.message,
       });
     }
 
@@ -224,10 +246,7 @@ export class WalletManager {
         walletId,
         address: null,
         walletNetwork: 'unknown',
-        error:
-          error instanceof Error
-            ? error.message
-            : 'Wallet availability check failed.',
+        error: toWalletError(error, 'Wallet availability check failed.').message,
       });
       return this.getState();
     }
@@ -258,10 +277,7 @@ export class WalletManager {
         walletId,
         address: null,
         walletNetwork: 'unknown',
-        error:
-          error instanceof Error
-            ? error.message
-            : 'Wallet session restore failed.',
+        error: toWalletError(error, 'Wallet session restore failed.').message,
       });
       return this.getState();
     }
@@ -294,9 +310,9 @@ export class WalletManager {
     const token = ++this.operation;
     const adapter =
       this.state.walletId === null
-        ? undefined
+? undefined
         : this.adapters.get(this.state.walletId);
-// Ask the adapter to disconnect first. If it rejects, the wallet may still
+    // Ask the adapter to disconnect first. If it rejects, the wallet may still
     // be connected, so keep the current session state and persisted wallet
     // intact and surface the failure to the caller.
     await adapter?.disconnect();
@@ -306,7 +322,7 @@ export class WalletManager {
     if (token !== this.operation) return;
     this.stopAdapterSubscription();
     persistLastWallet(this.storage, null);
-if (adapter) {
+    if (adapter) {
       try {
         await adapter.disconnect();
       } catch {
