@@ -102,6 +102,22 @@ The treasury app consumes the shared modules from this package via relative impo
 
 If you are editing a shared type or service, the change belongs in `apps/web/src` (under `src/types` or `src/services`), **not** in `apps/web/treasury`. The treasury app only imports them; it does not own them. Neither package is being restructured — this note exists purely to make ownership clear.
 
+## Treasury app
+
+The treasury dashboard is a **separate package** that lives alongside the main web app at `apps/web/treasury/`. It has its own `package.json` and `vite.config.ts`, and its source code lives under `apps/web/treasury/src/`. It is not built or started by the root `apps/web` scripts.
+
+To install and start it:
+
+```bash
+cd apps/web/treasury
+npm install
+npm run dev
+```
+
+Other available scripts include `npm run build` and `npm run type-check`.
+
+For details on the treasury app's features and configuration, see [apps/web/treasury/README.md](./treasury/README.md).
+
 ## Verification & Testing
 Run unit tests and verification via:
 ```bash

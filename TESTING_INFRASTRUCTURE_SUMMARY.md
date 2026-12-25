@@ -110,6 +110,28 @@ make mutants-baseline           # Generate baseline report
 - Baseline kill-rate target: 95%
 - Focus packages: financing_pool, treasury
 
+### Mutation testing configuration (`cargo-mutants.toml`)
+
+`cargo-mutants.toml` controls how `cargo-mutants` generates and evaluates mutants for this
+repository. It sets the per-test timeout, the number of parallel jobs, the skip patterns,
+the instrumented packages, `mutation_limit`, `baseline_mutation_kill_rate`, the
+`exclude-patterns`, the focus packages, and reporting options. The exclusions below are
+intentional and are documented inline in `cargo-mutants.toml`; they are not changed here.
+
+**Exclusions and rationale:**
+
+| Pattern | Rationale |
+|---------|-----------|
+| `**/*.md` (skip) | Documentation tests are not mutation-tested. |
+| `**/tests/common/*.rs` (skip) | Test helper modules may have limited coverage. |
+| `**/generated/*.rs` (`exclude-patterns`) | Auto-generated code is not hand-maintained and is not mutated. |
+| `**/tests/fixtures/**` (`exclude-patterns`) | Test fixtures are assumed unrealistic to mutate. |
+| `target/**` (`exclude-patterns`) | Build outputs are not source code. |
+| `soroban_sdk` profile skip | External dependency; only our own code is tested. |
+
+If you add a new exclusion, add an inline comment in `cargo-mutants.toml` explaining why,
+and update this table to match.
+
 **Baseline Generation Script:**
 ```bash
 bash scripts/mutation-test-baseline.sh

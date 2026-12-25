@@ -50,12 +50,18 @@ baseline_mutation_kill_rate = 95
 
 [mutants.exclude-patterns]
 # Auto-generated code is not hand-written and cannot be meaningfully mutated
+# Exclude auto-generated code from mutation testing
+# Mutating generated code produces noise and is not actionable for contributors
 generated = ["**/generated/*.rs"]
 
 # Test fixtures are static data, not production logic
+# Exclude test fixtures (assumed unrealistic to mutate)
+# Fixture data is static input, not production logic, so mutations there are not meaningful
 fixtures = ["**/tests/fixtures/**"]
 
 # Build outputs are regenerated artifacts, not source
+# Exclude build outputs
+# Compiled artifacts are not source code and cannot be meaningfully mutated
 build = ["target/**"]
 
 [mutants.focus]
