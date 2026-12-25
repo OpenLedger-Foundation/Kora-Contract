@@ -172,7 +172,50 @@ pub fn fund_invoice(investor: Address, invoice_id: u64, amount: i128) -> Result<
 
 ---
 
+### 5. Access Control, Pause & Configuration Abuse
+
+**Capabilities:**
+- Any caller able to reach a pause/config entry point (admin, guardian, or an attacker who has compromised one of those keys)
+- Can attempt to pause/unpause, rotate the admin, propose or execute parameter/upgrade changes, or call governance-gated functions without holding the required role
+
+**What They Can Do:**
+
+| Contract | Action | Asset at Risk | Mitigation (as implemented) | Residual Risk |
+|----------|--------|---------------|-----------------------------|---------------|
+| `access_control` | Pause the protocol | Availability of new activity (minting, listing, funding, position recording) | `pause()` requires the admin role via `require_admin` and emits an audit event (`contracts/access_control/src/lib.rs`) | A compromised admin key can still halt new business; repayments remain exempt |
+| `access_control` | Unpause the protocol | Integrity of the pause state | `unpause()` is admin-gated (`require_admin`) and distinct from the guardian emergency path (`contracts/access_control/src/lib.rs`) | Guardian cannot unpause, so a pause can only be lifted by the admin |
+| `access_control` | Emergency pause by guardian | Availability of new activity | `emergency_pause()` is restricted to the guardian role (`require_guardian`) and is one-way (no unpause power) (`contracts/access_control/src/lib.rs`) | Guardian key compromise can cause a denial of service until the admin unpauses |
+| `access_control` | Rotate admin to attacker address | All admin privileges | `transfer_admin()` / admin rotation requires the current admin's `require_auth()` and emits an event (`contracts/access_control/src/lib.rs`) | Single-key rotation remains a SPOF until v2 multisig (B2) |
+| `access_control` | Propose/execute parameter changes | Protocol parameters (fees, caps, limits) | Parameter proposals are role-gated and only applied after the proposal delay; execution re-checks the stored proposal (`contracts/access_control/src/lib.rs`) | A compromised admin can still queue and execute changes within the delay window |
+| `access_control` | Upgrade contract immediately | Contract code / all funds | Upgrade requires a queued proposal and the upgrade timelock before `execute_upgrade` succeeds (`contracts/access_control/src/lib.rs`) | Timelock only delays; it does not require multisig approval |
+| `dispute_resolution` | Call pause-gated entry points while paused | Dispute state integrity | `require_not_paused()` is invoked at the start of state-mutating entry points (`contracts/dispute_resolution/src/lib.rs`) | Pause is global; a stuck pause blocks dispute resolution |
+| `dispute_resolution` | Call governance-gated entry points without governance role | Dispute resolution outcomes | `require_governance()` gates governance-only entry points (`contracts/dispute_resolution/src/lib.rs`) | Governance key compromise is equivalent to admin compromise |
+| `dispute_resolution` | Use an uninitialized/miswired access control contract | All dispute state | `initialize()` wires the `access_control` contract address and rejects re-initialization (`contracts/dispute_resolution/src/lib.rs`) | Misconfiguration at deploy time is an operational risk |
+| `financing_pool` | Call pause-gated entry points while paused | Pool funds / position records | `require_not_paused()` is invoked at the start of state-mutating entry points (`contracts/financing_pool/src/lib.rs`) | Pause is global; repayments must remain exempt to avoid trapping funds |
+| `financing_pool` | Set out-of-range fee or bps parameters | Investor funds (fee extraction) | `require_valid_fee_bps` and `require_valid_bps_range` validate configuration values before storage (`contracts/financing_pool/src/lib.rs`) | Bounds are enforced in code but the admin can still choose any value within range |
+| `financing_pool` | Use an uninitialized/miswired access control contract | All pool funds | `initialize()` wires the `access_control` contract address and rejects re-initialization (`contracts/financing_pool/src/lib.rs`) | Misconfiguration at deploy time is an operational risk |
+
+**What They Cannot Do:**
+
+- ❌ Pause or unpause without holding the admin or guardian role (`require_admin` / `require_guardian` in `contracts/access_control/src/lib.rs`)
+- ❌ Unpause using the guardian emergency path (guardian has pause-only authority)
+- ❌ Execute a parameter or upgrade change without a queued proposal and the configured delay
+- ❌ Call governance-gated dispute functions without the governance role (`require_governance` in `contracts/dispute_resolution/src/lib.rs`)
+- ❌ Bypass pause checks on state-mutating entry points (`require_not_paused` in `contracts/dispute_resolution/src/lib.rs` and `contracts/financing_pool/src/lib.rs`)
+- ❌ Store out-of-range fee/bps configuration (`require_valid_fee_bps`, `require_valid_bps_range` in `contracts/financing_pool/src/lib.rs`)
+
+**Key Defenses:**
+1. **Role separation** — admin, guardian, and governance roles are distinct in `contracts/access_control/src/lib.rs`; the guardian can only pause
+2. **Pause enforcement** — `require_not_paused()` is called at the top of state-mutating entry points in `contracts/dispute_resolution/src/lib.rs` and `contracts/financing_pool/src/lib.rs`
+3. **Governance gating** — `require_governance()` restricts governance-only dispute actions in `contracts/dispute_resolution/src/lib.rs`
+4. **Timelocked proposals** — parameter and upgrade changes must be proposed and wait out the delay before execution in `contracts/access_control/src/lib.rs`
+5. **Config validation** — `require_valid_fee_bps` and `require_valid_bps_range` bound stored configuration in `contracts/financing_pool/src/lib.rs`
+6. **Initialization wiring** — `initialize()` in both `contracts/dispute_resolution/src/lib.rs` and `contracts/financing_pool/src/lib.rs` binds the `access_control` contract address and blocks re-initialization
+
+---
+
 ## Attack Vectors
+=======
 
 ### Vector 1: Flash Loan Manipulation
 
@@ -310,6 +353,14 @@ test requirement; a process-verification note is included instead.
 | TA-5 | Privileged actions are unobservable | Audit ring buffer + event emission | `test_tm_admin_actions_emit_audit_events` | ✅ |
 | TA-6 | Pause blocks repayments (over-blocking) | Pause enforcement matrix — repay exempted | `test_tm_pause_blocks_new_activity_but_not_repayment` | ✅ |
 | TA-7 | Admin executes upgrade immediately | 24-hour upgrade timelock | `test_tm_upgrade_timelock_prevents_instant_upgrade` | ✅ |
+| TA-8 | Non-admin pauses/unpauses protocol | `require_admin` on `pause`/`unpause` (`contracts/access_control/src/lib.rs`) | `test_tm_non_admin_cannot_pause_or_unpause` | ✅ |
+| TA-9 | Guardian unpauses after emergency pause | Guardian is pause-only (`require_guardian` on `emergency_pause`) | `test_tm_guardian_cannot_unpause` | ✅ |
+| TA-10 | Non-admin rotates admin role | `require_auth()` on `transfer_admin` (`contracts/access_control/src/lib.rs`) | `test_tm_non_admin_cannot_transfer_admin` | ✅ |
+| TA-11 | Parameter/upgrade proposal executed before delay | Proposal delay + timelock in `contracts/access_control/src/lib.rs` | `test_tm_upgrade_timelock_prevents_instant_upgrade` | ✅ |
+| TA-12 | Pause-gated entry point callable while paused | `require_not_paused()` (`contracts/dispute_resolution/src/lib.rs`, `contracts/financing_pool/src/lib.rs`) | `test_tm_pause_blocks_new_activity_but_not_repayment` | ✅ |
+| TA-13 | Governance-only dispute action called by non-governance caller | `require_governance()` (`contracts/dispute_resolution/src/lib.rs`) | `test_tm_non_governance_cannot_call_governance_entry_point` | ✅ |
+| TA-14 | Out-of-range fee/bps configuration stored | `require_valid_fee_bps`, `require_valid_bps_range` (`contracts/financing_pool/src/lib.rs`) | `test_tm_v3_fee_rate_hard_bounded_at_max`, `test_tm_v3_treasury_fee_bounded` | ✅ |
+| TA-15 | Contracts initialized with wrong/unset access control | `initialize()` wires `access_control` and blocks re-init (`contracts/dispute_resolution/src/lib.rs`, `contracts/financing_pool/src/lib.rs`) | `test_tm_contracts_cannot_be_reinitialised` | ✅ |
 | TA-B2 | Single admin key is a SPOF | Multisig v2 (planned, B2) | *Process verification — v2 governance issue; no unit test possible pre-implementation* | ⏳ Planned |
 | TC-1 | Malicious token used for funding | Token allowlist in `fund_invoice` | `test_tm_non_whitelisted_token_rejected_in_fund_invoice` | ✅ |
 | TC-2 | Malicious token used for treasury withdrawal | Token whitelist in `treasury.withdraw` | `test_tm_treasury_withdraw_non_whitelisted_token_rejected` | ✅ |
@@ -342,7 +393,7 @@ test requirement; a process-verification note is included instead.
 |----------|---------------|-------------|------------------------|
 | Malicious Investor (TI) | 6 | 6 | 0 |
 | Malicious SME (TS) | 7 | 7 | 0 |
-| Compromised Admin (TA) | 8 | 7 | 1 (TA-B2, v2 multisig — pre-implementation) |
+| Compromised Admin (TA) | 16 | 15 | 1 (TA-B2, v2 multisig — pre-implementation) |
 | Malicious Third-Party Contract (TC) | 5 | 5 | 0 |
 | Attack Vector 1 — Flash Loan (V1) | 2 | 2 | 0 |
 | Attack Vector 2 — Metadata Tampering (V2) | 4 | 4 | 0 |
@@ -350,7 +401,7 @@ test requirement; a process-verification note is included instead.
 | Attack Vector 4 — Default Manipulation (V4) | 2 | 2 | 0 |
 | Attack Vector 5 — Storage Exhaustion (V5) | 3 | 3 | 0 |
 | Assumptions & Checklist (A, CL) | 5 | 5 | 0 |
-| **Total** | **45** | **44** | **1** |
+| **Total** | **53** | **52** | **1** |
 
 ---
 
@@ -364,4 +415,4 @@ test requirement; a process-verification note is included instead.
 
 ---
 
-*Last updated: 2026-09-29*
+*Last updated: 2026-10-01*

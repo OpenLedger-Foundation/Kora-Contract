@@ -6,6 +6,59 @@ Freighter + Rabet connection lifecycle, network identity, state persistence,
 account switching, disconnect, and subscription cleanup. No signing, live funds,
 wallet private keys, or real RPC calls are involved in these tests.
 
+## Validation rules enforced by the wallet code
+
+Each rule below is enforced by the cited file and function. Rules that the code
+does not enforce are not listed here.
+
+### Network identity (`src/wallet/network.ts`)
+
+- `normalizeWalletNetwork` resolves a network from a passphrase first: a
+  recognized passphrase wins over any network name or id supplied alongside it.
+  Only when no passphrase is supplied does it fall back to matching the network
+  name/id. Unknown or custom passphrases are not overridden by friendly names or
+  substrings.
+- `isNetworkMismatch` reports a mismatch when the wallet's reported network does
+  not match the expected network; a missing/unknown wallet network is treated as
+  a mismatch rather than as a match.
+
+### Connection state (`src/wallet/types.ts`, `src/wallet/manager.ts`)
+
+- `WalletStatus` / `WalletState` in `src/wallet/types.ts` define the observable
+  connection states (disconnected, connecting, connected, error) and the
+  persisted session fields (address, network, wallet id).
+- `WalletManager.connect` rejects an empty or whitespace-only address before
+  any session is published.
+- `WalletManager.connect` rejects an unknown network (one that
+  `normalizeWalletNetwork` cannot resolve) instead of connecting with an
+  unverified network.
+- `WalletManager.applyConnection` records a network-mismatch status when the
+  connected wallet's network does not match the expected network, rather than
+  silently accepting the connection.
+- `WalletManager` uses an operation token so that a cancelled or superseded
+  connect/disconnect cannot publish a stale result; callbacks from an older
+  connection to the same wallet are rejected.
+- `WalletManager.disconnect` clears the local session immediately; an older
+  disconnect cannot clear a newer session.
+- `WalletManager` persists the session to `localStorage` on connect and clears
+  it on disconnect; each state subscriber receives its own snapshot.
+- Provider cleanup errors and monitor startup failures fail closed locally, and
+  disconnect failures render a local-session-cleared warning rather than
+  becoming unhandled UI promises.
+
+### Adapters (`src/wallet/adapters.ts`)
+
+- Freighter: `isInstalled` gates availability; `connect` and `restore` request
+  access and read the address/network; `subscribe` registers account/network
+  listeners and returns a cleanup function. Fallback polls do not overlap and do
+  not publish after cleanup.
+- Rabet: `connect` and `restore` request access and read the address/network;
+  `subscribe` registers account/network listeners and returns a cleanup
+  function. Refresh results cannot overwrite newer account/network events or
+  reuse a stale network on an error.
+- Cancelled availability checks cannot start an obsolete provider request.
+=======
+
 ## Reproduce from `apps/web`
 
 ```sh
