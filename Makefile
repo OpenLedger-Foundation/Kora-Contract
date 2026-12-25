@@ -90,9 +90,12 @@ build-optimized: build
 # ── Test ──────────────────────────────────────────────────────────────────────
 
 test:
+	@echo "Running tests for contract crates: $(CONTRACTS)"
 	cargo test --all
+	@echo "Finished testing contract crates: $(CONTRACTS)"
 
 test-verbose:
+	@echo "Running tests for contract crates: $(CONTRACTS)"
 	cargo test --all -- --nocapture
 
 # ── Code Quality ──────────────────────────────────────────────────────────────
