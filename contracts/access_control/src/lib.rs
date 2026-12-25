@@ -8,7 +8,7 @@ use kora_shared::{
     types::{AdminAction, CommunityProposal, MultisigConfig, ParameterKey, ParameterProposal, Proposal, RecoveryProposal},
     validation::UPGRADE_TIMELOCK_DELAY,
 };
-use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Address, Bytes, BytesN, Env, IntoVal, String, Vec};
+use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Address, Bytes, BytesN, Env, IntoVal, String, Symbol, Vec};
 
 // ── Errors ───────────────────────────────────────────────────────────────────
 
@@ -74,6 +74,14 @@ pub enum AccessControlError {
     RotationElectionAlreadyConcluded = 41,
     /// Admin key rotation is prohibited while the protocol is emergency-paused.
     AdminRotationWhilePaused = 42,
+}
+
+/// Event emitted when the pause guard rejects a call because the protocol is paused.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PauseRejection {
+    pub contract: String,
+    pub function: String,
 }
 
 impl From<CommonError> for AccessControlError {
@@ -259,6 +267,14 @@ impl AccessControlContract {
 
     // ── Pause / Unpause ───────────────────────────────────────────────────────
 
+    /// Internal helper to read the paused flag without erroring.
+    fn is_paused_internal(env: &Env) -> bool {
+        env.storage()
+            .instance()
+            .get(&DataKey::Paused)
+            .unwrap_or(false)
+    }
+
     /// Pause the entire protocol. Admin only. Fails if already paused.
     ///
     /// **Parameters:**
@@ -273,6 +289,22 @@ impl AccessControlContract {
     /// **Security:** Requires `admin.require_auth()`. Emits `protocol_paused` event.
     /// Once a multisig is configured, this function is blocked and the action must route through
     /// propose_action/approve_action/execute_action instead.
+    /// Pause guard: returns `AlreadyPaused` and emits a `PauseRejection` event
+    /// when the protocol is paused.
+    pub fn require_not_paused(env: Env) -> Result<(), AccessControlError> {
+        if Self::is_paused_internal(&env) {
+            env.events().publish(
+                (Symbol::new(&env, "pause_rejection"),),
+                PauseRejection {
+                    contract: String::from_str(&env, "access_control"),
+                    function: String::from_str(&env, "require_not_paused"),
+                },
+            );
+            return Err(AccessControlError::AlreadyPaused);
+        }
+        Ok(())
+    }
+
     pub fn pause(env: Env, admin: Address) -> Result<(), AccessControlError> {
         admin.require_auth();
         Self::require_admin(&env, &admin)?;
@@ -2792,6 +2824,50 @@ mod tests {
         assert!(!client.is_paused());
         client.pause(&admin);
         assert!(client.is_paused());
+    }
+
+    #[test]
+    fn test_pause_rejection_event_emitted_on_paused_call() {
+        let (env, admin, client) = setup();
+        client.pause(&admin);
+        env.events().all().clear();
+        let result = client.try_require_not_paused();
+        assert_eq!(result.unwrap_err().unwrap(), AccessControlError::AlreadyPaused);
+        let events = env.events().all();
+        let mut found = false;
+        for i in 0..events.len() {
+            let (_, topics, _) = events.get(i).unwrap();
+            if topics.len() > 0 {
+                let first: soroban_sdk::Val = topics.get(0).unwrap();
+                if let Ok(sym) = soroban_sdk::Symbol::try_from_val(&env, &first) {
+                    if sym == soroban_sdk::Symbol::new(&env, "pause_rejection") {
+                        found = true;
+                    }
+                }
+            }
+        }
+        assert!(found, "PauseRejection event should be emitted on paused call");
+    }
+
+    #[test]
+    fn test_pause_rejection_event_not_emitted_on_normal_call() {
+        let (env, _, client) = setup();
+        env.events().all().clear();
+        assert!(client.try_require_not_paused().is_ok());
+        let events = env.events().all();
+        let mut found = false;
+        for i in 0..events.len() {
+            let (_, topics, _) = events.get(i).unwrap();
+            if topics.len() > 0 {
+                let first: soroban_sdk::Val = topics.get(0).unwrap();
+                if let Ok(sym) = soroban_sdk::Symbol::try_from_val(&env, &first) {
+                    if sym == soroban_sdk::Symbol::new(&env, "pause_rejection") {
+                        found = true;
+                    }
+                }
+            }
+        }
+        assert!(!found, "PauseRejection event should not be emitted on normal call");
     }
 
     #[test]
